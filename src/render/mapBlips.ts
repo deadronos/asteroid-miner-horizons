@@ -7,7 +7,7 @@ import { anomalies, isClaimed } from '../sim/exploration';
 import { isAlive } from '../sim/ships';
 import type { Belt, Run } from '../sim/types';
 
-export type BlipKind = 'selected' | 'ship' | 'outpost' | 'comet' | 'flare' | 'rich' | 'derelict';
+export type BlipKind = 'selected' | 'ship' | 'outpost' | 'comet' | 'flare' | 'rich' | 'derelict' | 'escort';
 
 /** A map marker in world space. Objects are reused between calls, so read them before the next `collectBlips`. */
 export interface Blip {
@@ -25,6 +25,7 @@ export const BLIP_GLYPH: Record<BlipKind, string> = {
   flare: '✹',
   rich: ANOMALY_INFO.rich.glyph,
   derelict: ANOMALY_INFO.derelict.glyph,
+  escort: '▷',
 };
 
 /** The raw resource with the largest share of the belt's mix; ties go to the earlier kind in `RAW_RESOURCES`. */
@@ -74,5 +75,7 @@ export function collectBlips(run: Run, out: Blip[]): number {
   const c = run.hazards.comet;
   if (c) push('comet', c.from.x, c.from.z);
   if (run.hazards.flare) push('flare', 0, 0);
+  const escort = run.contracts.active?.kind === 'escort' ? run.contracts.active.escort : undefined;
+  if (escort) push('escort', escort.pos.x, escort.pos.z);
   return n;
 }

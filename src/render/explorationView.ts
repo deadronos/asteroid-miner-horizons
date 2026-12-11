@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { ANOMALY_INFO, type AnomalyKind } from '../data/exploration';
+import { TUNING } from '../data/tuning';
 import { anomalies, isClaimed } from '../sim/exploration';
 import type { Run } from '../sim/types';
 import { palette } from './activePalette';
@@ -43,21 +44,21 @@ interface DerelictVisual {
   beaconMat: THREE.MeshBasicMaterial;
 }
 
-/** A world-space label for an anomaly or rich rock. Objects are reused between calls. */
+/** A world-space label for an anomaly, rich rock or escort shuttle. Objects are reused between calls. */
 export interface WorldLabel {
-  kind: AnomalyKind;
+  kind: AnomalyKind | 'escort';
   text: string;
   x: number;
   z: number;
 }
 
 /**
- * Fills `out` with the labels for this frame and returns the count: one per rich rock, then one per revealed,
- * unclaimed derelict. Hidden and claimed anomalies are never included. Reuses entries past the count.
+ * Fills `out` with the labels for this frame and returns the count: one per rich rock, one per revealed,
+ * unclaimed derelict, and one for an active escort shuttle. Reuses entries past the count.
  */
 export function collectWorldLabels(run: Run, out: WorldLabel[]): number {
   let n = 0;
-  const push = (kind: AnomalyKind, text: string, x: number, z: number): void => {
+  const push = (kind: AnomalyKind | 'escort', text: string, x: number, z: number): void => {
     const l = (out[n] ??= { kind, text, x, z });
     l.kind = kind;
     l.text = text;
@@ -76,6 +77,8 @@ export function collectWorldLabels(run: Run, out: WorldLabel[]): number {
     if (!a || a.id !== id || a.kind !== 'derelict') continue;
     push('derelict', `${ANOMALY_INFO.derelict.glyph} ${ANOMALY_INFO.derelict.label}`, a.pos.x, a.pos.z);
   }
+  const escort = run.contracts.active?.kind === 'escort' ? run.contracts.active.escort : undefined;
+  if (escort) push('escort', '▷ Escort shuttle', escort.pos.x, escort.pos.z);
   return n;
 }
 
@@ -84,6 +87,7 @@ export class ExplorationView {
   readonly group = new THREE.Group();
   private readonly derelicts: DerelictVisual[] = [];
   private readonly richRings: THREE.Mesh[] = [];
+  private escortVisual: { root: THREE.Group; hull: THREE.Mesh; ring: THREE.Mesh } | null = null;
   private readonly derelictGeo = derelictHullGeometry();
   private readonly derelictMat = new THREE.MeshLambertMaterial({
     color: 0x62778f,
@@ -133,13 +137,42 @@ export class ExplorationView {
     }
 
     let r = 0;
-    for (const rock of run.rocks) {
+    for (let r_i = 0; r_i < run.rocks.length; r_i++) {
+      const rock = run.rocks[r_i]!;
       if (!rock.rich) continue;
       const mesh = this.rich(r++);
       mesh.position.set(rock.pos.x, 8, rock.pos.z);
       mesh.scale.setScalar(Math.max(rock.radius * 1.3 + 2 * wpp, 22 * wpp));
       mesh.visible = true;
     }
+
+    const escort = run.contracts.active?.kind === 'escort' ? run.contracts.active.escort : undefined;
+    if (escort) {
+      const ev = this.ensureEscort();
+      ev.root.position.set(escort.pos.x, 14, escort.pos.z);
+      const goal = escort.outbound ? escort.waypoint : run.system.station.pos;
+      ev.hull.rotation.y = Math.atan2(goal.x - escort.pos.x, goal.z - escort.pos.z);
+      ev.hull.scale.setScalar(Math.max(10, 10 * wpp));
+      ev.ring.scale.setScalar(TUNING.escortRange);
+      ev.root.visible = true;
+    } else if (this.escortVisual) {
+      this.escortVisual.root.visible = false;
+    }
+  }
+
+  private ensureEscort() {
+    if (this.escortVisual) return this.escortVisual;
+    const root = new THREE.Group();
+    const hull = new THREE.Mesh(this.derelictGeo, this.derelictMat);
+    hull.frustumCulled = false;
+    hull.renderOrder = 9;
+    const ring = new THREE.Mesh(this.richGeo, this.richMat);
+    ring.frustumCulled = false;
+    ring.renderOrder = 7;
+    root.add(hull, ring);
+    this.group.add(root);
+    this.escortVisual = { root, hull, ring };
+    return this.escortVisual;
   }
 
   private derelict(i: number): DerelictVisual {

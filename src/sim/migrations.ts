@@ -4,6 +4,7 @@
 // replaying the entries in order instead of being rejected outright.
 
 import { defaultVariant } from '../data/components';
+import { defaultFaction, emptyReputation } from '../data/contracts';
 import { GATE_STAGES, freshGate, gateStageCost } from '../data/gate';
 import { HULLS } from '../data/hulls';
 import { RESOURCES } from '../data/resources';
@@ -165,6 +166,22 @@ export const migrations: Record<number, Migration> = {
           gate.paid[r] = cap[r];
         }
       }
+    }
+    return d;
+  },
+  // v19 added `profile.reputation` and `Contract.faction` (#173). Old saves start at
+  // neutral standing (0) with every contractor, and existing offers/active contracts are
+  // assigned to the first contractor able to issue their kind.
+  18: (d) => {
+    d.profile.reputation = emptyReputation();
+    const { contracts } = d.run;
+    if (contracts && Array.isArray(contracts.offers)) {
+      for (const o of contracts.offers) {
+        if (o && typeof o === 'object' && !o.faction) o.faction = defaultFaction(o.kind);
+      }
+    }
+    if (contracts?.active && typeof contracts.active === 'object' && !contracts.active.faction) {
+      contracts.active.faction = defaultFaction(contracts.active.kind);
     }
     return d;
   },

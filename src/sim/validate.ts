@@ -3,7 +3,7 @@
 
 import { ACHIEVEMENTS, STAT_KEYS } from '../data/achievements';
 import { COMPONENTS, isVariant, type ComponentId } from '../data/components';
-import { CONTRACTS } from '../data/contracts';
+import { CONTRACTS, FACTIONS, FACTION_IDS, MAX_REPUTATION } from '../data/contracts';
 import { HULLS } from '../data/hulls';
 import { MODIFIERS } from '../data/modifiers';
 import { DOCTRINE_PAIR_IDS, isDoctrineSide } from '../data/doctrines';
@@ -253,7 +253,12 @@ function isGate(g: unknown, ngPlus: number): boolean {
   return !stageMet(paid, cost);
 }
 
-/** True when `p` has a seed, a warp count, data totals, a finite level for every perk, one side per doctrine, well-formed lifetime stats and a first-steps flag. */
+function isReputation(rep: unknown): boolean {
+  if (!isObj(rep) || Array.isArray(rep)) return false;
+  return FACTION_IDS.every((id) => finite(rep[id]) && rep[id] >= 0 && rep[id] <= MAX_REPUTATION);
+}
+
+/** True when `p` has a seed, a warp count, data totals, a finite level for every perk, one side per doctrine, well-formed lifetime stats, a first-steps flag, gate and faction reputation. */
 function isProfile(p: Profile | undefined): p is Profile {
   if (!p || !finite(p.seed) || !isObj(p.perks)) return false;
   // The next warp numbers its system from the warp count, and research spends data.
@@ -263,13 +268,17 @@ function isProfile(p: Profile | undefined): p is Profile {
   if (!PERK_IDS.every((k) => finite(p.perks[k]))) return false;
   // The tick reads every pair. A side from another pair would apply the wrong trade-off.
   if (!isDoctrines(p.doctrines)) return false;
-  // The HUD reads the first-steps flag and the gate on every refresh.
-  if (typeof p.goalsDismissed !== 'boolean' || !isGate(p.gate, p.ngPlus)) return false;
+  // The HUD reads the first-steps flag, the gate and faction standing on every refresh.
+  if (typeof p.goalsDismissed !== 'boolean' || !isGate(p.gate, p.ngPlus) || !isReputation(p.reputation)) return false;
   // The tick adds to every stat and the Stats tab looks up every unlocked achievement.
   return isLifetime(p);
 }
 
-/** True when `c` is a contract the tick can age, complete and describe: a known kind, finite numbers, a sane reward. */
+function isEscortRoute(e: unknown): boolean {
+  return isObj(e) && isVec(e.pos) && isVec(e.waypoint) && typeof e.outbound === 'boolean';
+}
+
+/** True when `c` is a contract the tick can age, complete and describe: a known kind and faction, finite numbers, a sane reward. */
 function isContract(c: unknown): boolean {
   if (!isObj(c)) return false;
   const reward = c.reward;
@@ -277,11 +286,14 @@ function isContract(c: unknown): boolean {
     finite(c.id) &&
     typeof c.kind === 'string' &&
     Object.hasOwn(CONTRACTS, c.kind) &&
+    typeof c.faction === 'string' &&
+    Object.hasOwn(FACTIONS, c.faction) &&
     finite(c.target) &&
     finite(c.progress) &&
     finite(c.timeLimit) &&
     finite(c.timeLeft) &&
     finite(c.data) &&
+    (c.escort === undefined || isEscortRoute(c.escort)) &&
     isObj(reward) &&
     !Array.isArray(reward) &&
     Object.entries(reward).every(([k, n]) => (RESOURCES as readonly string[]).includes(k) && finite(n))

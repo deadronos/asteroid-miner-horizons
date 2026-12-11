@@ -496,16 +496,44 @@ describe('command handlers', () => {
     expect(JSON.stringify(board)).toBe(before);
   });
 
-  it('abandonContract clears the active contract and counts a failure', () => {
+  it('abandonContract clears the active contract, counts a failure, and lowers faction reputation', () => {
     const s = newGame(1);
     const board = s.run.contracts;
-    send(s, { t: 'acceptContract', contractId: board.offers[0]!.id });
+    const offer = board.offers[0]!;
+    s.profile.reputation[offer.faction] = 2;
+    send(s, { t: 'acceptContract', contractId: offer.id });
 
     send(s, { t: 'abandonContract' });
 
     expect(board.active).toBeNull();
     expect(board.failed).toBe(1);
+    expect(s.profile.reputation[offer.faction]).toBe(1);
     expect(s.out.log.at(-1)).toMatchObject({ level: 'info', text: expect.stringMatching(/^Contract abandoned: /) });
+
+    // Abandoning at 0 reputation clamps at 0.
+    s.profile.reputation[board.offers[0]!.faction] = 0;
+    const offer2 = board.offers[0]!;
+    send(s, { t: 'acceptContract', contractId: offer2.id });
+    send(s, { t: 'abandonContract' });
+    expect(s.profile.reputation[offer2.faction]).toBe(0);
+  });
+
+  it('acceptContract on an escort offer initializes the shuttle route using board rng only', () => {
+    const s = newGame(1);
+    const board = s.run.contracts;
+    const offer = { ...board.offers[0]!, id: 99, kind: 'escort' as const, faction: 'survey' as const, target: 25 };
+    board.offers[0] = offer;
+    const rngBefore = s.run.rng.s;
+    const nextIdBefore = s.run.nextId;
+
+    send(s, { t: 'acceptContract', contractId: 99 });
+
+    expect(board.active?.kind).toBe('escort');
+    expect(board.active?.escort).toBeDefined();
+    expect(board.active?.escort?.pos).toEqual(s.run.system.station.pos);
+    expect(board.active?.escort?.outbound).toBe(true);
+    expect(s.run.rng.s).toBe(rngBefore);
+    expect(s.run.nextId).toBe(nextIdBefore);
   });
 
   it('abandonContract is a silent no-op without an active contract', () => {

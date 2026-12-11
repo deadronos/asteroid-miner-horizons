@@ -45,7 +45,7 @@ export function destroyRock(state: GameState, rock: Rock): Rock[] {
   removeItem(run.rocks, rock);
   state.profile.stats.rocksBroken += 1;
   state.out.fx.push({ t: 'crack', pos: { ...rock.pos }, kind: rock.kind, radius: rock.radius });
-  contractProgress(state, { t: 'break', size: rock.size });
+  contractProgress(state, { t: 'break', size: rock.size, trait: rock.trait, comet: rock.comet });
 
   // Volatile rocks detonate: flat damage to alive ships in range, ships only.
   if (rock.trait === 'volatile') {

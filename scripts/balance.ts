@@ -23,6 +23,7 @@ import { writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { formatCountdown } from '../src/core/format';
+import { CONTRACT_KINDS, CONTRACTS, FACTIONS, FACTION_IDS, type ContractKind } from '../src/data/contracts';
 import { DERELICT_SALVAGE } from '../src/data/exploration';
 import { GATE_STAGES } from '../src/data/gate';
 import { HAZARD_LEVEL_IDS, type HazardLevel } from '../src/data/hazards';
@@ -60,6 +61,23 @@ const OPENING_TARGET_SHARE = 0.8;
 /** Hazard level the report plays at unless --hazards says otherwise; matches the game's settings default. */
 const DEFAULT_HAZARDS: HazardLevel = 'normal';
 
+interface ContractKindStats {
+  accepted: number;
+  completed: number;
+  failed: number;
+  leftAtWarp: number;
+  rewardValue: number;
+}
+
+const emptyContractStats = (): Record<ContractKind, ContractKindStats> =>
+  Object.fromEntries(
+    CONTRACT_KINDS.map((k) => [k, { accepted: 0, completed: 0, failed: 0, leftAtWarp: 0, rewardValue: 0 }]),
+  ) as Record<ContractKind, ContractKindStats>;
+
+/** Pre-#173 baseline from commit 8e1b077 (4 contract kinds, no faction reputation). */
+const CONTRACT_SHARE_BEFORE_MID = 0.14;
+const CONTRACT_SHARE_BEFORE_BY_SYS = [0.24, 0.15, 0.14, 0.16, 0.14, 0.14, 0.16, 0.14, 0.14, 0.14] as const;
+
 interface WarpStats {
   sec: number;
   value: number;
@@ -78,6 +96,12 @@ interface WarpStats {
   contractValue: number;
   /** Contracts completed this warp. */
   contracts: number;
+  /** Contracts failed or abandoned this warp. */
+  contractsFailed: number;
+  /** Per-kind contract counts and rewards this warp (#173). */
+  contractByKind: Record<ContractKind, ContractKindStats>;
+  /** Average faction reputation at the end of this warp (#173). */
+  repAvg: number;
   /** Refinery alloy produced this warp. */
   alloy: number;
   /** Refinery fuel produced this warp. */
@@ -166,6 +190,9 @@ export function playSeed(seed: number, warps: number, hazards: HazardLevel = 'of
       flagshipOutposts: 0,
       contractValue: 0,
       contracts: 0,
+      contractsFailed: 0,
+      contractByKind: emptyContractStats(),
+      repAvg: 0,
       alloy: 0,
       fuel: 0,
       pings: 0,
@@ -188,6 +215,10 @@ export function playSeed(seed: number, warps: number, hazards: HazardLevel = 'of
     let seenRevealed = state.run.exploration.revealed.length;
     let seenClaimed = state.run.exploration.claimed.length;
     let pings = 0;
+    let prevActive: { id: number; kind: ContractKind } | null = null;
+    let prevCompleted = 0;
+    let prevFailed = 0;
+    let prevRewardValue = 0;
     const meter = createHazardMeter(state, hazards);
     cur.hazard = meter.tally;
     const ran = runBot(state, {
@@ -201,10 +232,30 @@ export function playSeed(seed: number, warps: number, hazards: HazardLevel = 'of
         meter.before(s);
         cargoBefore.clear();
         for (const sh of s.run.ships) cargoBefore.set(sh.id, walletValue(sh.cargo));
+        prevActive = s.run.contracts.active
+          ? { id: s.run.contracts.active.id, kind: s.run.contracts.active.kind }
+          : null;
+        prevCompleted = s.run.contracts.completed;
+        prevFailed = s.run.contracts.failed;
+        prevRewardValue = s.run.contracts.rewardValue;
       },
       after: (s) => {
         meter.after(s);
-        if (s.profile.warps !== startWarps) return true;
+        if (s.profile.warps !== startWarps) {
+          if (prevActive) cur.contractByKind[prevActive.kind].leftAtWarp += 1;
+          return true;
+        }
+        const curActive = s.run.contracts.active;
+        if (curActive && (!prevActive || curActive.id !== prevActive.id)) {
+          cur.contractByKind[curActive.kind].accepted += 1;
+        }
+        if (s.run.contracts.completed > prevCompleted && prevActive) {
+          cur.contractByKind[prevActive.kind].completed += 1;
+          cur.contractByKind[prevActive.kind].rewardValue += s.run.contracts.rewardValue - prevRewardValue;
+        }
+        if (s.run.contracts.failed > prevFailed && prevActive) {
+          cur.contractByKind[prevActive.kind].failed += 1;
+        }
         const t = s.run.time;
         const drones = droneCount(s.run);
         if (w === 0 && res.firstPurchase == null && (tierSum(s) > startTiers || drones > 0)) res.firstPurchase = t;
@@ -226,6 +277,8 @@ export function playSeed(seed: number, warps: number, hazards: HazardLevel = 'of
         cur.value = s.run.runValue;
         cur.contractValue = s.run.contracts.rewardValue;
         cur.contracts = s.run.contracts.completed;
+        cur.contractsFailed = s.run.contracts.failed;
+        cur.repAvg = FACTION_IDS.reduce((sum, fid) => sum + (s.profile.reputation[fid] ?? 0), 0) / FACTION_IDS.length;
         cur.alloy = s.run.refinery.produced.alloy;
         cur.fuel = s.run.refinery.produced.fuel;
         cur.outpostUnits = s.run.automation.extracted;
@@ -524,6 +577,66 @@ function report(results: SeedResult[], seeds: number, warps: number, seedStart: 
     `- Mid-game pooled (income-weighted, ${midShares.length} seed-warps): **${pct(midPooled)}** (flagship ${pct(midFlagship / Math.max(1, midIncome))} · drones ${pct(midDrone / Math.max(1, midIncome))} · haulers ${pct(midHauler / Math.max(1, midIncome))} · contracts ${pct(midContract / Math.max(1, midIncome))}) — **${midPooled >= ACTIVE_SHARE_TARGET ? 'PASS' : 'FAIL'}**`,
     `- Mid-game across seed-warps: median ${pct(median(midShares))}, ${pct(Math.min(...midShares))}–${pct(Math.max(...midShares))}`,
     perSystem,
+  );
+  // Contract variety, share & completion rates (#173).
+  const allWarps = results.flatMap((r) => r.warps);
+  const byKindPooled = emptyContractStats();
+  let totalContractValue = 0;
+  for (const x of allWarps) {
+    totalContractValue += x.contractValue;
+    for (const k of CONTRACT_KINDS) {
+      const src = x.contractByKind[k];
+      const dst = byKindPooled[k];
+      dst.accepted += src.accepted;
+      dst.completed += src.completed;
+      dst.failed += src.failed;
+      dst.leftAtWarp += src.leftAtWarp;
+      dst.rewardValue += src.rewardValue;
+    }
+  }
+  const sumKind = (f: (k: ContractKindStats) => number): number =>
+    CONTRACT_KINDS.reduce((n, k) => n + f(byKindPooled[k]), 0);
+  const totalAccepted = sumKind((k) => k.accepted);
+  const totalCompleted = sumKind((k) => k.completed);
+  const totalFailed = sumKind((k) => k.failed);
+  const totalLeft = sumKind((k) => k.leftAtWarp);
+  const midContractShareNow = midContract / Math.max(1, midIncome);
+  lines.push(
+    '',
+    '## Contracts (#173)',
+    '',
+    `Eight contract kinds across three factions (CoreWorks Foundry, Horizon Survey, Aegis Vanguard). Pre-#173 baseline (commit \`8e1b077\`, 4 kinds, no reputation): mid-game pooled contract share **${pct(CONTRACT_SHARE_BEFORE_MID)}**; completion rate was not tracked. Now across ${allWarps.length} seed-warps: **${totalCompleted}/${totalAccepted}** accepted completed (**${pct(share(totalCompleted, totalAccepted))}** overall; **${pct(share(totalCompleted, totalCompleted + totalFailed))}** excluding ${totalLeft} left at warp), mid-game pooled contract share **${pct(midContractShareNow)}** (before: ${pct(CONTRACT_SHARE_BEFORE_MID)}).`,
+    '',
+    '| System | Share before | Share now | Accepted | Completed | Failed | Left at warp | Completion rate | Avg faction rep |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+  );
+  for (let w = 0; w < warps; w++) {
+    const rows = results.map((r) => r.warps[w]).filter((x): x is WarpStats => !!x);
+    if (!rows.length) break;
+    const acc = rows.reduce((n, x) => n + CONTRACT_KINDS.reduce((m, k) => m + x.contractByKind[k].accepted, 0), 0);
+    const comp = rows.reduce((n, x) => n + x.contracts, 0);
+    const fail = rows.reduce((n, x) => n + x.contractsFailed, 0);
+    const left = rows.reduce((n, x) => n + CONTRACT_KINDS.reduce((m, k) => m + x.contractByKind[k].leftAtWarp, 0), 0);
+    const beforeShare = CONTRACT_SHARE_BEFORE_BY_SYS[w];
+    lines.push(
+      `| ${w + 1} | ${beforeShare != null ? pct(beforeShare) : '—'} | ${stat(
+        rows.map((x) => share(x.contractValue, warpIncome(x))),
+        pct,
+      )} | ${acc} | ${comp} | ${fail} | ${left} | ${pct(share(comp, acc))} | ${stat(
+        rows.map((x) => x.repAvg),
+        (n) => n.toFixed(1),
+      )} |`,
+    );
+  }
+  lines.push(
+    '',
+    '| Kind | Contractor(s) | Accepted | Completed | Failed | Left at warp | Completion rate | Reward value | Share of contract income |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    ...CONTRACT_KINDS.map((k) => {
+      const st = byKindPooled[k];
+      const facs = CONTRACTS[k].factions.map((f) => FACTIONS[f].short).join(', ');
+      return `| ${k} | ${facs} | ${st.accepted} | ${st.completed} | ${st.failed} | ${st.leftAtWarp} | ${st.accepted ? pct(share(st.completed, st.accepted)) : '—'} | ${whole(st.rewardValue)} | ${pct(share(st.rewardValue, totalContractValue))} |`;
+    }),
   );
   // Acceptance check for #206: refining, outposts and haulers must not sit idle until system 6.
   const earlySeeds = results.map((r) => r.warps.slice(0, AUTOMATION_BY));
