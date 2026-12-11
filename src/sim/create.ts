@@ -20,7 +20,7 @@ import { isRoute } from './routes';
 import { makeShip } from './ships';
 import type { GameState, Profile, Run } from './types';
 
-export const SAVE_VERSION = 18;
+export const SAVE_VERSION = 19;
 
 export function newProfile(seed: number): Profile {
   return {
@@ -58,6 +58,7 @@ export function newRun(profile: Profile, route = 0): Run {
       alloy: 0,
       fuel: 0,
     },
+    credits: 0,
     runValue: 0,
     ships: [],
     rocks: [],

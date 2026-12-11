@@ -15,7 +15,7 @@ import {
   type DoctrinePairId,
 } from '../data/doctrines';
 import { PERKS } from '../data/perks';
-import { credit, formatCost, pay } from '../data/resources';
+import { credit, formatCost, pay, RESOURCE_INFO } from '../data/resources';
 import { TUNING } from '../data/tuning';
 import { deployOutpostAt, outpostAt, outpostBlock } from './automation';
 import type { Command } from './commands'; // type-only (erased): no runtime cycle
@@ -35,6 +35,7 @@ import {
 import { applyPing } from './exploration';
 import { findRock } from './generate';
 import { applyDismissGate, applyFundGate, applyNewGamePlus } from './gate';
+import { buyGood, sellGood } from './market';
 import { batchCost, cancelRefine, jobLabel, queueRefine } from './refining';
 import { applyBuyHull, clampToStats, findShip, flagship, isAlive, isBuilder, isFlagship, shipStats } from './ships';
 import { canMine } from './traits';
@@ -160,6 +161,24 @@ export const handlers: Handlers = {
     state.out.log.push({
       level: 'info',
       text: `Refinery: cancelled ${jobLabel(job.recipe, job.count)}, refunded ${formatCost(refundCost)}.`,
+    });
+  },
+
+  marketBuy: (state, cmd) => {
+    const res = buyGood(state, cmd.resource, cmd.count);
+    if ('error' in res) return fail(state, res.error);
+    state.out.log.push({
+      level: 'info',
+      text: `Market: bought ${res.n}${RESOURCE_INFO[cmd.resource].icon} for ${res.cost} ¤.`,
+    });
+  },
+
+  marketSell: (state, cmd) => {
+    const res = sellGood(state, cmd.resource, cmd.count);
+    if ('error' in res) return fail(state, res.error);
+    state.out.log.push({
+      level: 'info',
+      text: `Market: sold ${res.n}${RESOURCE_INFO[cmd.resource].icon} for +${res.revenue} ¤.`,
     });
   },
 

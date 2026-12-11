@@ -4,6 +4,7 @@
 
 import { makeRng, pick } from '../core/rng';
 import { CONTRACTS, CONTRACT_KINDS, type ContractKind } from '../data/contracts';
+import { CREDITS_PER_VALUE } from '../data/market';
 import { credit, formatCost, RESOURCE_INFO, walletValue, type Cost, type Resource } from '../data/resources';
 import { TUNING } from '../data/tuning';
 import type { Contract, ContractBoard, GameState, RockSize } from './types';
@@ -21,14 +22,18 @@ export function newBoard(seed: number, system: number): ContractBoard {
   };
 }
 
-/** Reward for completing `target` units of `kind`, split evenly by value over its pay resources. */
-export function contractReward(kind: ContractKind, target: number): { reward: Cost; data: number } {
+/** Reward for completing `target` units of `kind`, split evenly by value over its pay resources (or credits for trade contracts). */
+export function contractReward(kind: ContractKind, target: number): { reward: Cost; credits: number; data: number } {
   const def = CONTRACTS[kind];
   const unitValue = def.resource === undefined ? TUNING.contractRockValue : RESOURCE_INFO[def.resource].value;
+  if (def.trade) {
+    const credits = Math.max(1, Math.round(target * unitValue * CREDITS_PER_VALUE * TUNING.contractTradeRewardMul));
+    return { reward: {}, credits, data: def.data };
+  }
   const share = (target * unitValue * TUNING.contractRewardMul) / def.pays.length;
   const reward: Cost = {};
   for (const r of def.pays) reward[r] = Math.round(share / RESOURCE_INFO[r].value);
-  return { reward, data: def.data };
+  return { reward, credits: 0, data: def.data };
 }
 
 /**
@@ -43,7 +48,7 @@ export function rollContract(board: ContractBoard, system: number): Contract {
   const kind = pick(board.rng, fresh.length > 0 ? fresh : eligible);
   const def = CONTRACTS[kind];
   const target = Math.round(def.base * TUNING.contractGrowth ** (system - 1));
-  const { reward, data } = contractReward(kind, target);
+  const { reward, credits, data } = contractReward(kind, target);
   return {
     id: board.nextId++,
     kind,
@@ -52,6 +57,7 @@ export function rollContract(board: ContractBoard, system: number): Contract {
     timeLimit: def.timeLimit,
     timeLeft: TUNING.contractOfferTtl,
     reward,
+    ...(credits > 0 ? { credits } : {}),
     data,
   };
 }
@@ -62,7 +68,10 @@ export function fillBoard(board: ContractBoard, system: number): void {
 }
 
 /** A finished action the sim reports so a matching active contract can count it. */
-export type ContractEvent = { t: 'deliver'; resource: Resource; amount: number } | { t: 'break'; size: RockSize };
+export type ContractEvent =
+  | { t: 'deliver'; resource: Resource; amount: number }
+  | { t: 'trade'; resource: Resource; amount: number }
+  | { t: 'break'; size: RockSize };
 
 /**
  * Adds one sim event to the active contract's progress when it matches. Payout
@@ -71,8 +80,12 @@ export type ContractEvent = { t: 'deliver'; resource: Resource; amount: number }
 export function contractProgress(state: GameState, ev: ContractEvent): void {
   const c = state.run.contracts.active;
   if (!c) return;
+  const def = CONTRACTS[c.kind];
   if (ev.t === 'deliver') {
-    if (CONTRACTS[c.kind].resource !== ev.resource) return;
+    if (def.trade || def.resource !== ev.resource) return;
+    c.progress += ev.amount;
+  } else if (ev.t === 'trade') {
+    if (!def.trade || def.resource !== ev.resource) return;
     c.progress += ev.amount;
   } else if (ev.size === 0 && c.kind === 'breakLarge') {
     c.progress += 1;
@@ -98,15 +111,22 @@ export function updateContracts(state: GameState, dt: number): void {
   // Completion is checked before the timer so a last-tick delivery still counts.
   if (c.progress >= c.target) {
     credit(run.bank, c.reward);
+    const gainCredits = c.credits ?? 0;
+    if (gainCredits > 0) run.credits += gainCredits;
     profile.data += c.data;
     profile.dataEarned += c.data;
     board.completed++;
     profile.stats.contracts += 1;
     board.rewardValue += walletValue(c.reward);
-    const hd = c.data > 0 ? ` +${c.data} HD` : '';
+    const parts: string[] = [];
+    const rw = formatCost(c.reward);
+    if (rw !== 'free') parts.push(`+${rw}`);
+    if (gainCredits > 0) parts.push(`+${gainCredits} ¤`);
+    if (c.data > 0) parts.push(`+${c.data} HD`);
+    const bonus = parts.length ? ` ${parts.join(' ')}` : '';
     state.out.log.push({
       level: 'major',
-      text: `Contract complete: ${describeContract(c)}. +${formatCost(c.reward)}${hd}`,
+      text: `Contract complete: ${describeContract(c)}.${bonus}`,
       event: 'contractDone',
     });
     board.active = null;

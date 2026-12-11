@@ -168,6 +168,11 @@ export const migrations: Record<number, Migration> = {
     }
     return d;
   },
+  // v19 added `run.credits` for the station market (#176). Old saves start with 0 credits.
+  18: (d) => {
+    d.run.credits = 0;
+    return d;
+  },
 };
 
 export interface MigrateOptions {

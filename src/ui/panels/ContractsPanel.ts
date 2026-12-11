@@ -55,10 +55,12 @@ export function createContractsPanel(el: HTMLElement, ctx: PanelCtx): Panel {
         bind(() => {
           const c = st().run.contracts.offers.find((o) => o.id === id);
           if (!c) return;
-          setText(
-            meta,
-            `${formatCost(c.reward)}${c.data ? ` +${c.data} ✦` : ''} · expires ${formatCountdown(c.timeLeft)}`,
-          );
+          const parts: string[] = [];
+          const rw = formatCost(c.reward);
+          if (rw !== 'free') parts.push(rw);
+          if (c.credits) parts.push(`+${c.credits} ¤`);
+          if (c.data) parts.push(`+${c.data} ✦`);
+          setText(meta, `${parts.join(' ')} · expires ${formatCountdown(c.timeLeft)}`);
           setDisabled(accept, !!st().run.contracts.active, ACTIVE_REASON);
         });
       }

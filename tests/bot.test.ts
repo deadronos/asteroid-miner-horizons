@@ -12,6 +12,7 @@ import { makeOutpost } from '../src/sim/automation';
 import { anomalies } from '../src/sim/exploration';
 import { cometPathEscape, inFlareZone } from '../src/sim/hazards';
 import { warpCost } from '../src/sim/economy';
+import { marketPrices } from '../src/sim/market';
 import { routeValue, warpRoutes } from '../src/sim/routes';
 import { droneCount, fleetCap, flagship, makeShip, shipStats } from '../src/sim/ships';
 import type { Command } from '../src/sim/commands';
@@ -712,5 +713,37 @@ describe('balance bot exploration', () => {
       runTicks(s, 3);
       expect(s.run.bank).toEqual(before);
     }
+  });
+});
+
+describe('balance bot station market trading', () => {
+  it('spends credits to buy needed warp ice when fuel is short', () => {
+    const s = orderOnly();
+    const p = marketPrices(s.profile.seed, s.run.system);
+    s.run.credits = p.ice.buy * 10;
+    const cmds = orders(botCommands(s, { warp: false }));
+    expect(cmds).toContainEqual({ t: 'marketBuy', resource: 'ice', count: 10 });
+  });
+
+  it('sells surplus ore to fulfill an active tradeOre contract', () => {
+    const s = orderOnly();
+    s.profile.warps = 1;
+    fillFleet(s);
+    for (const ship of s.run.ships) ship.pos = { x: 0, z: 0 };
+    s.run.bank.ore = 200;
+    s.run.bank.fuel = 1000;
+    s.run.contracts.active = {
+      id: 1,
+      kind: 'tradeOre',
+      target: 40,
+      progress: 0,
+      timeLimit: 360,
+      timeLeft: 300,
+      reward: {},
+      credits: 50,
+      data: 0,
+    };
+    const cmds = orders(botCommands(s, { warp: false }));
+    expect(cmds).toContainEqual({ t: 'marketSell', resource: 'ore', count: 40 });
   });
 });
