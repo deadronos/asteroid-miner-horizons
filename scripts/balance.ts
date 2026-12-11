@@ -102,6 +102,8 @@ interface WarpStats {
   firstLaserT2: number | null;
   /** Hazard damage, losses and repair spend this warp (#208). */
   hazard: HazardTally;
+  /** Pirate raiders destroyed this warp (#175). */
+  raidersKilled: number;
   /** Most drones in the fleet at once during this system. */
   peakDrones: number;
   /** Drones in the fleet on the last tick before the warp (what the player takes into the fuel stop). */
@@ -175,6 +177,7 @@ export function playSeed(seed: number, warps: number, hazards: HazardLevel = 'of
       salvageValue: 0,
       mods: state.run.system.modifiers.join('+'),
       hazard: newTally(),
+      raidersKilled: 0,
       firstDrone: null,
       firstT2: null,
       firstLaserT2: null,
@@ -228,6 +231,7 @@ export function playSeed(seed: number, warps: number, hazards: HazardLevel = 'of
         cur.contracts = s.run.contracts.completed;
         cur.alloy = s.run.refinery.produced.alloy;
         cur.fuel = s.run.refinery.produced.fuel;
+        cur.raidersKilled = s.run.pirates.kills;
         cur.outpostUnits = s.run.automation.extracted;
         const revealed = s.run.exploration.revealed;
         cur.anomaliesRevealed += Math.max(0, revealed.length - seenRevealed);
@@ -658,7 +662,7 @@ function report(results: SeedResult[], seeds: number, warps: number, seedStart: 
   lines.push(
     '',
     `- Defensive share, pooled over ${all.length} seed-warps (${dmg(raw)} raw damage): armor turned away **${pct(sum((h) => h.armor) / Math.max(1e-9, raw))}**, shields absorbed **${pct(sum((h) => h.shield) / Math.max(1e-9, raw))}**, the hull took **${pct(sum(hullTotal) / Math.max(1e-9, raw))}**.`,
-    `- Ships lost: ${sum((h) => h.shipsLost)} in total; repair spend ${whole(sum((h) => h.repairOre))} ore in total.`,
+    `- Ships lost: ${sum((h) => h.shipsLost)} in total; repair spend ${whole(sum((h) => h.repairOre))} ore in total; raiders destroyed ${results.reduce((n, r) => n + r.warps.reduce((m, x) => m + x.raidersKilled, 0), 0)} in total.`,
   );
   const roles = ['flagship', 'drone', 'hauler', 'builder'] as const;
   const hitCount = sum((h) => h.hits);

@@ -40,15 +40,17 @@ describe('contracts data', () => {
     }
   });
 
-  it('gives deliver kinds a resource and breakLarge none', () => {
-    for (const kind of CONTRACT_KINDS.filter((k) => k !== 'breakLarge')) {
+  it('gives deliver kinds a resource and breakLarge/clearRaiders none', () => {
+    for (const kind of CONTRACT_KINDS.filter((k) => k !== 'breakLarge' && k !== 'clearRaiders')) {
       expect(CONTRACTS[kind].resource).toBeDefined();
     }
     expect(CONTRACTS.breakLarge.resource).toBeUndefined();
+    expect(CONTRACTS.clearRaiders.resource).toBeUndefined();
   });
 
-  it('only offers crystal contracts from system 2', () => {
+  it('only offers crystal and raider bounty contracts from system 2', () => {
     expect(CONTRACTS.deliverCrystal.minSystem).toBeGreaterThanOrEqual(2);
+    expect(CONTRACTS.clearRaiders.minSystem).toBeGreaterThanOrEqual(2);
   });
 
   it('describes the target in the goal text', () => {
@@ -116,7 +118,12 @@ describe('contract generation', () => {
   it('prices rewards near contractRewardMul of the target value', () => {
     for (const kind of CONTRACT_KINDS) {
       const def = CONTRACTS[kind];
-      const unitValue = def.resource === undefined ? TUNING.contractRockValue : RESOURCE_INFO[def.resource].value;
+      const unitValue =
+        def.kind === 'clearRaiders'
+          ? 120
+          : def.resource === undefined
+            ? TUNING.contractRockValue
+            : RESOURCE_INFO[def.resource].value;
       const want = def.base * unitValue * TUNING.contractRewardMul;
       const { reward, data } = contractReward(kind, def.base);
       // Each pay resource is rounded to whole units, so its value drifts by at most half a unit.
@@ -180,6 +187,16 @@ describe('contract progress', () => {
     contractProgress(state, { t: 'break', size: 1 });
     contractProgress(state, { t: 'break', size: 2 });
     expect(c.progress).toBe(2);
+  });
+
+  it('advances clearRaiders on kill events only', () => {
+    const state = newGame(1);
+    const c = setActive(state, 'clearRaiders', 2);
+    contractProgress(state, { t: 'break', size: 0 });
+    contractProgress(state, { t: 'deliver', resource: 'ore', amount: 10 });
+    expect(c.progress).toBe(0);
+    contractProgress(state, { t: 'kill' });
+    expect(c.progress).toBe(1);
   });
 
   it('is a no-op without an active contract', () => {

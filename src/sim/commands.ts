@@ -18,6 +18,7 @@ export type Command =
   | { t: 'select'; shipId: number }
   | { t: 'move'; shipId: number; to: Vec2 }
   | { t: 'mine'; shipId: number; rockId: number }
+  | { t: 'attack'; shipId: number; raiderId: number }
   | { t: 'dock'; shipId: number }
   | { t: 'stop'; shipId: number }
   | { t: 'aiMode'; shipId: number; mode: AiMode }

@@ -71,6 +71,7 @@ import { outpostAt, outpostBlock } from '../src/sim/automation';
 import { anomalies, isClaimed, isRevealed, pingReady } from '../src/sim/exploration';
 import { findRock } from '../src/sim/generate';
 import { cometPathEscape, flareShelter, inFlareZone } from '../src/sim/hazards';
+import { nearestThreat } from '../src/sim/pirates';
 import { batchCost, batchesPerCycle, cycleTime, queuedOutput, refineBlock } from '../src/sim/refining';
 import { richestRoute, warpRoutes } from '../src/sim/routes';
 import {
@@ -451,6 +452,19 @@ function flagshipOrder(state: GameState, fs: Ship, st: ShipStats, wc: number, wa
     return [{ t: 'move', shipId: fs.id, to: { ...hz.out } }];
   }
 
+  // Fight-or-flee against pirate raiders (#175).
+  if (run.pirates.raiders.length > 0 && !isDocked(run, fs)) {
+    const bounty = run.contracts.active?.kind === 'clearRaiders';
+    const threat = nearestThreat(run, fs.pos, bounty ? 4000 : 380, fs.id);
+    if (threat) {
+      if (fs.hull < st.maxHull * 0.6 || st.dps <= 0) {
+        return fs.order?.kind === 'dock' ? [] : [{ t: 'dock', shipId: fs.id }];
+      }
+      if (fs.order?.kind === 'attack' && fs.order.raiderId === threat.id) return [];
+      return [{ t: 'attack', shipId: fs.id, raiderId: threat.id }];
+    }
+  }
+
   // A hull the bank can already pay for is worth the trip home, as a player would dock for it (#206, #207).
   const affordsHull = want?.t === 'buyHull';
   if (full || affordsHull) return fs.order?.kind === 'dock' ? [] : [{ t: 'dock', shipId: fs.id }];
@@ -553,12 +567,15 @@ function refineFuel(state: GameState, wc: number, keepIce: number): Command | nu
   return 'n' in block ? { t: 'refine', recipe: 'fuel', count: block.n } : null;
 }
 
-/** First offered contract this system can serve (crystal only where crystal rocks exist). */
+/** First offered contract this system can serve (crystal only where crystal rocks exist, bounty when raiders are active). */
 function nextContract(state: GameState): Command | null {
   const { run } = state;
   if (run.contracts.active) return null;
   const hasCrystal = run.rocks.some((r) => r.kind === 'crystal');
-  const offer = run.contracts.offers.find((o) => o.kind !== 'deliverCrystal' || hasCrystal);
+  const hasRaider = run.pirates.raiders.length > 0;
+  const offer = run.contracts.offers.find(
+    (o) => (o.kind !== 'deliverCrystal' || hasCrystal) && (o.kind !== 'clearRaiders' || hasRaider),
+  );
   return offer ? { t: 'acceptContract', contractId: offer.id } : null;
 }
 
@@ -691,8 +708,9 @@ function pickRock(state: GameState, fs: Ship, wc: number, hz: Hazard): Rock | nu
   let best: Rock | null = null;
   let bestScore = Infinity;
   const st = shipStats(fs, state.profile);
+  const hasRaiders = state.run.pirates.raiders.length > 0;
   for (const r of state.run.rocks) {
-    if (unsafe(state.run, hz, r.pos)) continue;
+    if (unsafe(state.run, hz, r.pos) || (hasRaiders && nearestThreat(state.run, r.pos, 240))) continue;
     if (!canMine(st, r) || outpostAt(state, r.id)) continue;
     let score = dist(from, r.pos) * (r.kind === want || (bonusCrystal && r.kind === 'crystal') ? 0.5 : 1);
     if ((breakLarge || siting) && r.size === 0) score *= 0.5;

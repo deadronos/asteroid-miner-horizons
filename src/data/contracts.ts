@@ -3,9 +3,15 @@
 
 import { RESOURCE_INFO, type Resource } from './resources';
 
-export type ContractKind = 'deliverOre' | 'deliverIce' | 'deliverCrystal' | 'breakLarge';
+export type ContractKind = 'deliverOre' | 'deliverIce' | 'deliverCrystal' | 'breakLarge' | 'clearRaiders';
 
-export const CONTRACT_KINDS: readonly ContractKind[] = ['deliverOre', 'deliverIce', 'deliverCrystal', 'breakLarge'];
+export const CONTRACT_KINDS: readonly ContractKind[] = [
+  'deliverOre',
+  'deliverIce',
+  'deliverCrystal',
+  'breakLarge',
+  'clearRaiders',
+];
 
 export interface ContractDef {
   kind: ContractKind;
@@ -70,5 +76,14 @@ export const CONTRACTS: Record<ContractKind, ContractDef> = {
     pays: ['ore', 'ice'],
     data: 0,
     describe: (target) => `Break ${target} large asteroids`,
+  },
+  clearRaiders: {
+    kind: 'clearRaiders',
+    minSystem: 2,
+    base: 1,
+    timeLimit: 360,
+    pays: ['ore', 'ice'],
+    data: 1,
+    describe: (target) => `Clear ${target} ${target === 1 ? 'raider' : 'raiders'}`,
   },
 };

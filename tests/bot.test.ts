@@ -714,3 +714,26 @@ describe('balance bot exploration', () => {
     }
   });
 });
+
+describe('balance bot combat', () => {
+  it('fights a nearby raider when healthy and flees to dock when below hull threshold', () => {
+    const s = orderOnly();
+    const fs = flagship(s.run);
+    fs.pos = { x: s.run.system.station.pos.x + 600, z: s.run.system.station.pos.z };
+    s.run.pirates.raiders.push({
+      id: 7,
+      pos: { x: fs.pos.x + 120, z: fs.pos.z },
+      vel: { x: 0, z: 0 },
+      angle: 0,
+      hp: 75,
+      maxHp: 75,
+      targetId: fs.id,
+      beamOn: true,
+      idleTime: 0,
+    });
+    expect(orders(botCommands(s, { warp: false }))).toEqual([{ t: 'attack', shipId: fs.id, raiderId: 7 }]);
+
+    fs.hull = 20; // below shipFleeHullShare (50%)
+    expect(orders(botCommands(s, { warp: false }))).toEqual([{ t: 'dock', shipId: fs.id }]);
+  });
+});

@@ -10,7 +10,8 @@ const secs = (t: number): number => Math.max(0, Math.ceil(t));
  */
 export function hazardBanner(run: Run): string | null {
   const { flare, comet } = run.hazards;
-  if (!flare && !comet) return null;
+  const raiders = run.pirates.raiders.length;
+  if (!flare && !comet && raiders === 0) return null;
   const parts: string[] = [];
   if (flare) {
     parts.push(
@@ -20,5 +21,6 @@ export function hazardBanner(run: Run): string | null {
     );
   }
   if (comet) parts.push(`☄ Comet inbound · ${secs(comet.timeLeft)}s`);
+  if (raiders) parts.push(`☠ ${raiders} ${raiders === 1 ? 'raider' : 'raiders'}`);
   return parts.length ? parts.join(' · ') : null;
 }

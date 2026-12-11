@@ -17,6 +17,8 @@ export type StatusKind =
   | 'building'
   | 'avoidComet'
   | 'flare'
+  | 'fighting'
+  | 'fleeing'
   | 'escorting'
   | 'manual'
   | 'idle';

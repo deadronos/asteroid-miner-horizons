@@ -7,7 +7,7 @@ import { anomalies, isClaimed } from '../sim/exploration';
 import { isAlive } from '../sim/ships';
 import type { Belt, Run } from '../sim/types';
 
-export type BlipKind = 'selected' | 'ship' | 'outpost' | 'comet' | 'flare' | 'rich' | 'derelict';
+export type BlipKind = 'selected' | 'ship' | 'outpost' | 'comet' | 'flare' | 'raider' | 'rich' | 'derelict';
 
 /** A map marker in world space. Objects are reused between calls, so read them before the next `collectBlips`. */
 export interface Blip {
@@ -23,6 +23,7 @@ export const BLIP_GLYPH: Record<BlipKind, string> = {
   outpost: '⌂',
   comet: '☄',
   flare: '✹',
+  raider: '☠',
   rich: ANOMALY_INFO.rich.glyph,
   derelict: ANOMALY_INFO.derelict.glyph,
 };
@@ -74,5 +75,6 @@ export function collectBlips(run: Run, out: Blip[]): number {
   const c = run.hazards.comet;
   if (c) push('comet', c.from.x, c.from.z);
   if (run.hazards.flare) push('flare', 0, 0);
+  for (const r of run.pirates.raiders) push('raider', r.pos.x, r.pos.z);
   return n;
 }

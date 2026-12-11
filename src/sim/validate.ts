@@ -74,13 +74,13 @@ function isShipSlots(s: unknown): boolean {
   return isObj(s) && Array.isArray(s.slots) && s.slots.every(isFitted);
 }
 
-/** True when `o` is no order, or one `runOrder` can follow: a move with a target, a mine or build with a rock id, or dock. */
+/** True when `o` is no order, or one `runOrder` can follow: a move with a target, a mine or build with a rock id, an attack with a raider id, or dock. */
 function isOrder(o: unknown): boolean {
   if (o === null) return true;
   if (!isObj(o)) return false;
   if (o.kind === 'move') return isVec(o.to);
-  if (o.kind === 'mine') return finite(o.rockId);
-  if (o.kind === 'build') return finite(o.rockId);
+  if (o.kind === 'mine' || o.kind === 'build') return finite(o.rockId);
+  if (o.kind === 'attack') return finite(o.raiderId);
   return o.kind === 'dock';
 }
 
@@ -100,6 +100,7 @@ function isShip(s: unknown): boolean {
     (s.aiMode === 'assist' || s.aiMode === 'auto') &&
     isIdOrNull(s.aiTargetId) &&
     isIdOrNull(s.beamTargetId) &&
+    (s.beamTargetKind === undefined || s.beamTargetKind === 'raider') &&
     isVec(s.pos) &&
     isVec(s.vel) &&
     finite(s.angle) &&
@@ -379,6 +380,32 @@ function isExploration(e: unknown): boolean {
   );
 }
 
+/** True when `p` is the persisted pirate subsystem state. */
+function isPirates(p: unknown): boolean {
+  return (
+    isObj(p) &&
+    isRng(p.rng) &&
+    finite(p.nextId) &&
+    finite(p.spawnTimer) &&
+    finite(p.kills) &&
+    Array.isArray(p.raiders) &&
+    hasUniqueIds(p.raiders) &&
+    p.raiders.every(
+      (r) =>
+        isObj(r) &&
+        finite(r.id) &&
+        isVec(r.pos) &&
+        isVec(r.vel) &&
+        finite(r.angle) &&
+        finite(r.hp) &&
+        finite(r.maxHp) &&
+        r.maxHp > 0 &&
+        isIdOrNull(r.targetId) &&
+        finite(r.idleTime),
+    )
+  );
+}
+
 /** True when every item has a unique finite `id`. */
 function hasUniqueIds(items: unknown[]): boolean {
   const seen = new Set<number>();
@@ -412,5 +439,6 @@ export function validateState(data: SaveData): GameState | null {
   if (!isHazards(run.hazards)) return null;
   if (!isAutomation(run.automation, run.rocks)) return null;
   if (!isExploration(run.exploration)) return null;
+  if (!isPirates(run.pirates)) return null;
   return { version: data.version, profile, run, out: { fx: [], log: [], status: new Map() } };
 }

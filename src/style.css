@@ -131,6 +131,9 @@ body {
 .map-blip[data-kind='flare'] {
   color: var(--hazard);
 }
+.map-blip[data-kind='raider'] {
+  color: var(--bad);
+}
 @keyframes map-blip-pulse {
   50% {
     opacity: 0.45;
@@ -138,7 +141,8 @@ body {
 }
 .map-labels.pulse .map-blip[data-kind='selected'],
 .map-labels.pulse .map-blip[data-kind='comet'],
-.map-labels.pulse .map-blip[data-kind='flare'] {
+.map-labels.pulse .map-blip[data-kind='flare'],
+.map-labels.pulse .map-blip[data-kind='raider'] {
   animation: map-blip-pulse 1s ease-in-out infinite;
 }
 
@@ -1544,6 +1548,7 @@ body[data-pad] :focus {
   .map-labels.pulse .map-blip[data-kind='selected'],
   .map-labels.pulse .map-blip[data-kind='comet'],
   .map-labels.pulse .map-blip[data-kind='flare'],
+  .map-labels.pulse .map-blip[data-kind='raider'],
   button.bind.capturing,
   .toast {
     animation: none;

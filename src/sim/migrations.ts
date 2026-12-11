@@ -13,6 +13,7 @@ import { newBoard } from './contracts';
 import { SAVE_VERSION } from './create';
 import { newExploration } from './exploration';
 import { newHazards } from './hazards';
+import { newPirates } from './pirates';
 import { newRefinery } from './refining';
 import type { GameState, Ship } from './types';
 
@@ -166,6 +167,11 @@ export const migrations: Record<number, Migration> = {
         }
       }
     }
+    return d;
+  },
+  // v19 added pirate raiders (`run.pirates`) (#175).
+  18: (d) => {
+    d.run.pirates = newPirates(d.profile.seed, d.run.system.number);
     return d;
   },
 };

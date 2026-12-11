@@ -17,10 +17,11 @@ import { generateSystem, populateBelts } from './generate';
 import { describeModifiers } from './modifiers';
 import { jobLabel, newRefinery } from './refining';
 import { isRoute } from './routes';
+import { newPirates } from './pirates';
 import { makeShip } from './ships';
 import type { GameState, Profile, Run } from './types';
 
-export const SAVE_VERSION = 18;
+export const SAVE_VERSION = 19;
 
 export function newProfile(seed: number): Profile {
   return {
@@ -69,11 +70,13 @@ export function newRun(profile: Profile, route = 0): Run {
     hazards: newHazards(profile.seed, number),
     automation: newAutomation(),
     exploration: newExploration(profile.seed, number, route),
+    pirates: newPirates(profile.seed, number),
   };
   if (profile.ngPlus > 0) {
     const hazardScale = 1 / (1 + NG_PLUS_HAZARD_STEP * profile.ngPlus);
     run.hazards.cometTimer *= hazardScale;
     run.hazards.flareTimer *= hazardScale;
+    run.pirates.spawnTimer *= hazardScale;
   }
   populateBelts(run, profile.seed);
 
@@ -83,7 +86,7 @@ export function newRun(profile: Profile, route = 0): Run {
   run.ships.push(ship);
   run.selectedId = ship.id;
   if (kit >= 3) run.ships.push(makeShip(run, profile, 'drone', 'Drone-1', v(out.x + 40, out.z + 30)));
-  fillBoard(run.contracts, number);
+  fillBoard(run.contracts, number, false);
   return run;
 }
 

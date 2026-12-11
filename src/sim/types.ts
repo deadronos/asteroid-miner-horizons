@@ -58,7 +58,8 @@ export type Order =
   | { kind: 'move'; to: Vec2 }
   | { kind: 'mine'; rockId: number }
   | { kind: 'dock' }
-  | { kind: 'build'; rockId: number };
+  | { kind: 'build'; rockId: number }
+  | { kind: 'attack'; raiderId: number };
 
 /** Drone behaviour when it has no manual order. */
 export type AiMode = 'assist' | 'auto';
@@ -85,6 +86,8 @@ export interface Ship {
   /** True while a mining beam is hitting its target this tick. */
   beamOn: boolean;
   beamTargetId: number | null;
+  /** Whether `beamTargetId` names a rock (default) or a pirate raider. */
+  beamTargetKind?: 'rock' | 'raider';
   /** Rock a drone's AI has chosen to work (separate from manual orders). */
   aiTargetId: number | null;
   thrusting: boolean;
@@ -220,6 +223,33 @@ export interface Run {
   hazards: Hazards;
   automation: Automation;
   exploration: Exploration;
+  pirates: PirateState;
+}
+
+export interface Raider {
+  id: number;
+  pos: Vec2;
+  vel: Vec2;
+  angle: number;
+  hp: number;
+  maxHp: number;
+  /** Id of the player ship this raider is targeting, or null while patrolling/retreating. */
+  targetId: number | null;
+  /** True while its weapon beam is hitting a target this tick. */
+  beamOn: boolean;
+  /** Seconds spent with no valid target before retreating out-system. */
+  idleTime: number;
+}
+
+export interface PirateState {
+  /** Dedicated stream: pirate rolls never touch run.rng. */
+  rng: Rng;
+  nextId: number;
+  /** Seconds until the next raider patrol spawns. */
+  spawnTimer: number;
+  raiders: Raider[];
+  /** Raiders destroyed this run (balance metric and bounty tracking). */
+  kills: number;
 }
 
 export interface CometWarning {
@@ -300,7 +330,7 @@ export type Fx =
   | { t: 'impact'; pos: Vec2 }
   | { t: 'explode'; pos: Vec2 }
   | { t: 'warp' }
-  | { t: 'hazard'; kind: 'comet' | 'flare'; phase: 'warn' | 'start'; pos?: Vec2 }
+  | { t: 'hazard'; kind: 'comet' | 'flare' | 'pirate'; phase: 'warn' | 'start'; pos?: Vec2 }
   | { t: 'ping'; pos: Vec2; range: number };
 
 /** Explicit event identities the HUD and audio layer can key on (details stay in `text`). */

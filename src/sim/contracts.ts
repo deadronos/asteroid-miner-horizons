@@ -24,7 +24,8 @@ export function newBoard(seed: number, system: number): ContractBoard {
 /** Reward for completing `target` units of `kind`, split evenly by value over its pay resources. */
 export function contractReward(kind: ContractKind, target: number): { reward: Cost; data: number } {
   const def = CONTRACTS[kind];
-  const unitValue = def.resource === undefined ? TUNING.contractRockValue : RESOURCE_INFO[def.resource].value;
+  const unitValue =
+    def.resource === undefined ? (def.data ? 120 : TUNING.contractRockValue) : RESOURCE_INFO[def.resource].value;
   const share = (target * unitValue * TUNING.contractRewardMul) / def.pays.length;
   const reward: Cost = {};
   for (const r of def.pays) reward[r] = Math.round(share / RESOURCE_INFO[r].value);
@@ -35,8 +36,10 @@ export function contractReward(kind: ContractKind, target: number): { reward: Co
  * Roll one offer for `system`, consuming only `board.rng` and `board.nextId`.
  * Kinds already offered or active are skipped while any other kind is eligible.
  */
-export function rollContract(board: ContractBoard, system: number): Contract {
-  const eligible = CONTRACT_KINDS.filter((k) => CONTRACTS[k].minSystem <= system);
+export function rollContract(board: ContractBoard, system: number, allowBounty = true): Contract {
+  const eligible = CONTRACT_KINDS.filter(
+    (k) => CONTRACTS[k].minSystem <= system && (allowBounty || k !== 'clearRaiders'),
+  );
   const taken = new Set(board.offers.map((o) => o.kind));
   if (board.active) taken.add(board.active.kind);
   const fresh = eligible.filter((k) => !taken.has(k));
@@ -57,12 +60,15 @@ export function rollContract(board: ContractBoard, system: number): Contract {
 }
 
 /** Top the board up to the target number of offers. */
-export function fillBoard(board: ContractBoard, system: number): void {
-  while (board.offers.length < TUNING.contractOffers) board.offers.push(rollContract(board, system));
+export function fillBoard(board: ContractBoard, system: number, allowBounty = true): void {
+  while (board.offers.length < TUNING.contractOffers) board.offers.push(rollContract(board, system, allowBounty));
 }
 
 /** A finished action the sim reports so a matching active contract can count it. */
-export type ContractEvent = { t: 'deliver'; resource: Resource; amount: number } | { t: 'break'; size: RockSize };
+export type ContractEvent =
+  | { t: 'deliver'; resource: Resource; amount: number }
+  | { t: 'break'; size: RockSize }
+  | { t: 'kill' };
 
 /**
  * Adds one sim event to the active contract's progress when it matches. Payout
@@ -74,13 +80,16 @@ export function contractProgress(state: GameState, ev: ContractEvent): void {
   if (ev.t === 'deliver') {
     if (CONTRACTS[c.kind].resource !== ev.resource) return;
     c.progress += ev.amount;
-  } else if (ev.size === 0 && c.kind === 'breakLarge') {
+  } else if (
+    (ev.t === 'break' && ev.size === 0 && c.kind === 'breakLarge') ||
+    (ev.t === 'kill' && c.kind === 'clearRaiders')
+  ) {
     c.progress += 1;
   }
 }
 
 /** Ages offers and the active contract, completing or failing it. Called once per tick. */
-export function updateContracts(state: GameState, dt: number): void {
+export function updateContracts(state: GameState, dt: number, allowBounty = true): void {
   const { run, profile } = state;
   const board = run.contracts;
   let expired = false;
@@ -90,7 +99,7 @@ export function updateContracts(state: GameState, dt: number): void {
     if (o.timeLeft <= 0) expired = true;
   }
   if (expired) board.offers = board.offers.filter((o) => o.timeLeft > 0);
-  fillBoard(board, run.system.number);
+  fillBoard(board, run.system.number, allowBounty);
 
   const c = board.active;
   if (!c) return;

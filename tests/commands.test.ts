@@ -525,7 +525,31 @@ describe('command handlers', () => {
     s.run.selectedId = 0;
     handlers.select(s, { t: 'select', shipId: fs.id });
     expect(s.run.selectedId).toBe(fs.id);
-    expect(Object.keys(handlers)).toHaveLength(27);
+    expect(Object.keys(handlers)).toHaveLength(28);
+  });
+
+  it('attack sets an attack order on an active raider and rejects laserless ships', () => {
+    const s = newGame(1);
+    const fs = flagship(s.run);
+    s.run.pirates.raiders.push({
+      id: 1,
+      pos: { x: 500, z: 0 },
+      vel: { x: 0, z: 0 },
+      angle: 0,
+      hp: 75,
+      maxHp: 75,
+      targetId: null,
+      beamOn: false,
+      idleTime: 0,
+    });
+    send(s, { t: 'attack', shipId: fs.id, raiderId: 1 });
+    expect(fs.order).toEqual({ kind: 'attack', raiderId: 1 });
+
+    const h = makeShip(s.run, s.profile, 'hauler', 'Hauler-1', { ...s.run.system.station.pos });
+    s.run.ships.push(h);
+    send(s, { t: 'attack', shipId: h.id, raiderId: 1 });
+    expect(h.order).toBeNull();
+    expect(s.out.log.at(-1)).toMatchObject({ level: 'warn' });
   });
 
   it('warp leaves outposts behind with a warning', () => {

@@ -7,7 +7,7 @@ import { TUNING } from '../data/tuning';
 import { deployOutpostAt, haulStep, outpostBlock } from './automation';
 import { isDocked } from './economy';
 import { affordAbove, needsRepair } from './fleetAuto';
-import { dodgeBlast, dodgeHazards, nearBlast, unsafe } from './pilot';
+import { defendOrFlee, dodgeBlast, dodgeHazards, nearBlast, unsafe } from './pilot';
 import { findShip, isHoldFull, type ShipStats } from './ships';
 import { setStatus, type IdleReason } from './status';
 import { arrive, type TickCtx } from './steering';
@@ -79,6 +79,10 @@ export function builderThink(ctx: TickCtx, ship: Ship, st: ShipStats): void {
   }
   if (dodgeBlast(ctx, ship, st)) {
     setStatus(out, ship.id, 'heading');
+    return;
+  }
+  if (defendOrFlee(ctx, ship, st, false)) {
+    release(ctx, ship);
     return;
   }
   if (needsRepair(ship, st, ctx.auto)) {

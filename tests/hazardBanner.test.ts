@@ -29,4 +29,20 @@ describe('hazardBanner', () => {
     r.hazards.comet = { from: { x: 0, z: 0 }, vel: { x: 1, z: 0 }, belt: 0, timeLeft: 3 };
     expect(hazardBanner(r)).toBe('☀ SOLAR FLARE · 2s · ☄ Comet inbound · 3s');
   });
+
+  it('reports active pirate raiders in the banner', () => {
+    const r = run();
+    r.pirates.raiders.push({
+      id: 1,
+      pos: { x: 0, z: 0 },
+      vel: { x: 0, z: 0 },
+      angle: 0,
+      hp: 75,
+      maxHp: 75,
+      targetId: null,
+      beamOn: false,
+      idleTime: 0,
+    });
+    expect(hazardBanner(r)).toBe('☠ 1 raider');
+  });
 });
