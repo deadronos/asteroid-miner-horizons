@@ -3,6 +3,7 @@
 
 import { makeRng } from '../core/rng';
 import { v } from '../core/vec';
+import { emptyReputation } from '../data/contracts';
 import { emptyDoctrines } from '../data/doctrines';
 import { NG_PLUS_HAZARD_STEP, NG_PLUS_RICHNESS_STEP, freshGate } from '../data/gate';
 import { PERK_IDS, type PerkId } from '../data/perks';
@@ -20,7 +21,7 @@ import { isRoute } from './routes';
 import { makeShip } from './ships';
 import type { GameState, Profile, Run } from './types';
 
-export const SAVE_VERSION = 18;
+export const SAVE_VERSION = 19;
 
 export function newProfile(seed: number): Profile {
   return {
@@ -35,6 +36,7 @@ export function newProfile(seed: number): Profile {
     goalsDismissed: false,
     gate: freshGate(),
     ngPlus: 0,
+    reputation: emptyReputation(),
   };
 }
 
@@ -83,7 +85,7 @@ export function newRun(profile: Profile, route = 0): Run {
   run.ships.push(ship);
   run.selectedId = ship.id;
   if (kit >= 3) run.ships.push(makeShip(run, profile, 'drone', 'Drone-1', v(out.x + 40, out.z + 30)));
-  fillBoard(run.contracts, number);
+  fillBoard(run.contracts, number, profile.reputation);
   return run;
 }
 

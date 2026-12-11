@@ -196,8 +196,12 @@ function pilotCommands(state: GameState, opts: BotOptions): Command[] {
 
   if (!isAlive(fs)) return [];
 
-  // A free sensor ping rides along with every other order, whenever it is ready.
-  const ping = pingReady(run) ? PING_ORDER : NO_COMMANDS;
+  // A free sensor ping rides along with every other order, whenever it is ready
+  // (held briefly while docked/near-station if a surveyScan contract needs deep-belt pings).
+  const activeContract = run.contracts.active;
+  const holdPingForSurvey =
+    activeContract?.kind === 'surveyScan' && dist(fs.pos, run.system.station.pos) < TUNING.surveyMinStationDist;
+  const ping = pingReady(run) && !holdPingForSurvey ? PING_ORDER : NO_COMMANDS;
 
   // What the bank would buy now. The refine leaves that purchase's ice alone:
   // queueing a refine pays its ice up front and refining is one-way, so a refine
@@ -218,11 +222,12 @@ function pilotCommands(state: GameState, opts: BotOptions): Command[] {
     if (buy) return [...ping, ...(fuel ? [fuel] : NO_COMMANDS), buy];
   }
 
+  const refine = fuel ?? refineContractAlloy(state, want ? oreOf(state, want) : 0);
   const outpost = nextOutpost(state, fs, wc);
-  if (outpost) return [...ping, ...(fuel ? [fuel] : NO_COMMANDS), outpost];
+  if (outpost) return [...ping, ...(refine ? [refine] : NO_COMMANDS), outpost];
 
   const order = flagshipOrder(state, fs, st, wc, want);
-  return [...ping, ...(fuel ? [fuel] : NO_COMMANDS), ...order];
+  return [...ping, ...(refine ? [refine] : NO_COMMANDS), ...order];
 }
 
 /** Price checks shared by every purchase: the ice reserve, and smelting an alloy shortfall from ore. */
@@ -282,20 +287,28 @@ function nextOutpost(state: GameState, fs: Ship, wc: number): Command | null {
   return null;
 }
 
+/** Resource cost of a pending purchase decision. */
+function costOf(state: GameState, cmd: Command): Cost | null {
+  const ship = cmd.t === 'upgrade' || cmd.t === 'buySlot' ? findShip(state.run, cmd.shipId) : undefined;
+  return cmd.t === 'buyHull'
+    ? HULLS[cmd.hullId].cost
+    : cmd.t === 'install'
+      ? variantDef(cmd.comp, cmd.variant).cost(1)
+      : cmd.t === 'upgrade' && ship
+        ? upgradeCost(ship, cmd.slot)
+        : cmd.t === 'buySlot' && ship
+          ? slotCost(ship)
+          : null;
+}
+
 /** Ice a purchase decision spends (a smelt or repair spends none). */
 function iceOf(state: GameState, cmd: Command): number {
-  const ship = cmd.t === 'upgrade' || cmd.t === 'buySlot' ? findShip(state.run, cmd.shipId) : undefined;
-  const cost: Cost | null =
-    cmd.t === 'buyHull'
-      ? HULLS[cmd.hullId].cost
-      : cmd.t === 'install'
-        ? variantDef(cmd.comp, cmd.variant).cost(1)
-        : cmd.t === 'upgrade' && ship
-          ? upgradeCost(ship, cmd.slot)
-          : cmd.t === 'buySlot' && ship
-            ? slotCost(ship)
-            : null;
-  return cost?.ice ?? 0;
+  return costOf(state, cmd)?.ice ?? 0;
+}
+
+/** Ore a purchase decision spends. */
+function oreOf(state: GameState, cmd: Command): number {
+  return costOf(state, cmd)?.ore ?? 0;
 }
 
 /**
@@ -460,6 +473,16 @@ function flagshipOrder(state: GameState, fs: Ship, st: ShipStats, wc: number, wa
   const derelict = nearestDerelict(state, fs, hz);
   if (derelict && distSq(fs.pos, derelict.pos) > TUNING.derelictClaimRadius ** 2)
     return [{ t: 'move', shipId: fs.id, to: { ...derelict.pos } }];
+  // Escort contracts require staying near the shuttle; catch up when drifting out, else mine nearby.
+  const active = run.contracts.active;
+  if (active?.kind === 'escort' && active.escort) {
+    if (!unsafe(run, hz, active.escort.pos) && distSq(fs.pos, active.escort.pos) > (TUNING.escortRange * 0.55) ** 2) {
+      return [{ t: 'move', shipId: fs.id, to: { ...active.escort.pos } }];
+    }
+    const nearRock = pickRock(state, fs, wc, hz, active.escort.pos, TUNING.escortRange * 0.75);
+    if (nearRock) return [{ t: 'mine', shipId: fs.id, rockId: nearRock.id }];
+    return o?.kind === 'mine' ? [{ t: 'stop', shipId: fs.id }] : [];
+  }
   // Once the opening purchases are done, hold the current survey point for a
   // sweep: the station-side pings alone never reach anomalies out there.
   const sweep = sweepElapsed(state);
@@ -553,12 +576,31 @@ function refineFuel(state: GameState, wc: number, keepIce: number): Command | nu
   return 'n' in block ? { t: 'refine', recipe: 'fuel', count: block.n } : null;
 }
 
-/** First offered contract this system can serve (crystal only where crystal rocks exist). */
+/** Smelts alloy needed for an active `supplyRefined` contract without starving a pending purchase's ore. */
+function refineContractAlloy(state: GameState, keepOre: number): Command | null {
+  const { run } = state;
+  const c = run.contracts.active;
+  if (c?.kind !== 'supplyRefined') return null;
+  const need = Math.ceil(c.target - c.progress) - queuedOutput(run, 'alloy');
+  if (need < 1) return null;
+  const availOre = Math.max(0, run.bank.ore - keepOre);
+  const batches = Math.min(need, Math.floor(availOre / ORE_PER_ALLOY));
+  if (batches < 1) return null;
+  const block = refineBlock(run, 'alloy', batches);
+  return 'n' in block ? { t: 'refine', recipe: 'alloy', count: block.n } : null;
+}
+
+/** First offered contract this system can serve (crystal only where crystal rocks exist, hazardBounty where volatile/comets exist). */
 function nextContract(state: GameState): Command | null {
   const { run } = state;
   if (run.contracts.active) return null;
   const hasCrystal = run.rocks.some((r) => r.kind === 'crystal');
-  const offer = run.contracts.offers.find((o) => o.kind !== 'deliverCrystal' || hasCrystal);
+  const hasHazard = run.rocks.some((r) => r.trait === 'volatile' || r.comet);
+  const offer = run.contracts.offers.find((o) => {
+    if (o.kind === 'deliverCrystal') return hasCrystal;
+    if (o.kind === 'hazardBounty') return hasHazard;
+    return true;
+  });
   return offer ? { t: 'acceptContract', contractId: offer.id } : null;
 }
 
@@ -671,31 +713,45 @@ function nextPurchase(state: GameState, wc: number): Command | null {
  * an active breakLarge scores large (size-0) rocks at half distance. Rocks in
  * a flare zone or comet path are skipped.
  */
-function pickRock(state: GameState, fs: Ship, wc: number, hz: Hazard): Rock | null {
+function pickRock(
+  state: GameState,
+  fs: Ship,
+  wc: number,
+  hz: Hazard,
+  anchor?: Vec2,
+  maxAnchorDist?: number,
+): Rock | null {
   const { bank } = state.run;
   const active = state.run.contracts.active;
   const iceEq = bank.ice + ICE_PER_FUEL * (bank.fuel + queuedOutput(state.run, 'fuel'));
+  const contractRes = active ? CONTRACTS[active.kind].resource : undefined;
   const want =
-    (active && CONTRACTS[active.kind].resource) ?? (iceEq / (ICE_PER_FUEL * wc) < bank.ore / 300 ? 'ice' : 'ore');
+    (contractRes === 'alloy' ? 'ore' : contractRes === 'fuel' ? 'ice' : contractRes) ??
+    (iceEq / (ICE_PER_FUEL * wc) < bank.ore / 300 ? 'ice' : 'ore');
   // With a hauler to service one and the price in the bank, head for a large rock to plant an outpost on.
   const siting =
     state.run.ships.some(isHauler) &&
     state.run.automation.outposts.length < TUNING.outpostMax &&
     purse(state, wc).ok(TUNING.outpostCost);
   const breakLarge = active?.kind === 'breakLarge';
+  const hazardBounty = active?.kind === 'hazardBounty';
   // A delivery contract owns the want: crystal stops being a free bonus while it runs.
-  const bonusCrystal = !active || breakLarge;
+  const bonusCrystal =
+    !active || breakLarge || hazardBounty || active.kind === 'surveyScan' || active.kind === 'escort';
   // Far from the station, score rocks from the station so the ship works its way home.
   const station = state.run.system.station.pos;
   const from = distSq(fs.pos, station) > HOME_RADIUS * HOME_RADIUS ? station : fs.pos;
   let best: Rock | null = null;
   let bestScore = Infinity;
   const st = shipStats(fs, state.profile);
+  const maxAnchorSq = maxAnchorDist !== undefined ? maxAnchorDist * maxAnchorDist : Infinity;
   for (const r of state.run.rocks) {
     if (unsafe(state.run, hz, r.pos)) continue;
+    if (anchor && distSq(r.pos, anchor) > maxAnchorSq) continue;
     if (!canMine(st, r) || outpostAt(state, r.id)) continue;
     let score = dist(from, r.pos) * (r.kind === want || (bonusCrystal && r.kind === 'crystal') ? 0.5 : 1);
     if ((breakLarge || siting) && r.size === 0) score *= 0.5;
+    if (hazardBounty && (r.trait === 'volatile' || r.comet)) score *= 0.35;
     // Rich deposits carry `richYieldMul` units, so a short detour is usually worth it.
     if (r.rich) score *= 0.5;
     if (score < bestScore) {

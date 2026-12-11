@@ -5,6 +5,7 @@
 import { removeItem } from '../core/array';
 import { COMPONENTS, isVariant, variantDef, type Tier } from '../data/components';
 import { HULLS } from '../data/hulls';
+import { FACTIONS } from '../data/contracts';
 import {
   DOCTRINE_PAIR_IDS,
   DOCTRINE_PAIRS,
@@ -19,7 +20,7 @@ import { credit, formatCost, pay } from '../data/resources';
 import { TUNING } from '../data/tuning';
 import { deployOutpostAt, outpostAt, outpostBlock } from './automation';
 import type { Command } from './commands'; // type-only (erased): no runtime cycle
-import { describeContract, fillBoard } from './contracts';
+import { adjustReputation, describeContract, fillBoard, initEscortRoute } from './contracts';
 import { applyWarp } from './create';
 import {
   halve,
@@ -307,8 +308,13 @@ export const handlers: Handlers = {
     const offer = board.offers.find((o) => o.id === cmd.contractId);
     if (!offer) return fail(state, 'That contract is no longer offered.');
     board.offers = board.offers.filter((o) => o !== offer);
-    board.active = { ...offer, progress: 0, timeLeft: offer.timeLimit };
-    fillBoard(board, state.run.system.number);
+    board.active = {
+      ...offer,
+      progress: 0,
+      timeLeft: offer.timeLimit,
+      ...(offer.kind === 'escort' ? { escort: initEscortRoute(board, state.run.system) } : {}),
+    };
+    fillBoard(board, state.run.system.number, state.profile.reputation);
     state.out.log.push({ level: 'info', text: `Contract accepted: ${describeContract(offer)}.` });
   },
 
@@ -335,7 +341,9 @@ export const handlers: Handlers = {
     const c = board.active;
     if (!c) return;
     board.failed++;
+    const repLoss = adjustReputation(state.profile, c.faction, -1);
+    const repNote = repLoss < 0 ? ` (${FACTIONS[c.faction].short} -1 rep)` : '';
     board.active = null;
-    state.out.log.push({ level: 'info', text: `Contract abandoned: ${describeContract(c)}.` });
+    state.out.log.push({ level: 'info', text: `Contract abandoned: ${describeContract(c)}.${repNote}` });
   },
 };

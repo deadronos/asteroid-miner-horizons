@@ -124,7 +124,8 @@ body {
 .map-blip[data-kind='rich'] {
   color: var(--warn);
 }
-.map-blip[data-kind='derelict'] {
+.map-blip[data-kind='derelict'],
+.map-blip[data-kind='escort'] {
   color: var(--accent);
 }
 .map-blip[data-kind='comet'],
@@ -164,7 +165,8 @@ body {
 .world-label[data-kind='rich'] {
   color: var(--warn);
 }
-.world-label[data-kind='derelict'] {
+.world-label[data-kind='derelict'],
+.world-label[data-kind='escort'] {
   color: var(--accent);
 }
 
@@ -451,6 +453,36 @@ button.buy small {
 /* Contracts (left, above the log) */
 #contracts {
   width: 250px;
+}
+.rep-row {
+  display: flex;
+  gap: 4px;
+  margin: 2px 0 6px;
+  flex-wrap: wrap;
+}
+.rep-chip {
+  font-size: 11px;
+  padding: 1px 6px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  color: var(--dim);
+  background: rgba(255, 255, 255, 0.04);
+  font-variant-numeric: tabular-nums;
+}
+.rep-chip.trusted {
+  color: var(--txt);
+  border-color: rgba(110, 200, 255, 0.45);
+}
+.rep-chip.allied {
+  color: var(--accent);
+  border-color: rgba(89, 255, 160, 0.5);
+  background: rgba(89, 255, 160, 0.08);
+}
+.slot .nm small.faction {
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  color: var(--txt);
+  opacity: 0.85;
 }
 
 /* Bars */

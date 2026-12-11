@@ -23,7 +23,17 @@ const orders = (cmds: Command[]): Command[] => cmds.filter((c) => c.t !== 'ping'
 /** A deliverCrystal offer with a fixed id, for the bot's serviceability check. */
 const crystalOffer = (id: number): Contract => {
   const { reward, data } = contractReward('deliverCrystal', 6);
-  return { id, kind: 'deliverCrystal', target: 6, progress: 0, timeLimit: 360, timeLeft: 100, reward, data };
+  return {
+    id,
+    kind: 'deliverCrystal',
+    faction: 'survey',
+    target: 6,
+    progress: 0,
+    timeLimit: 360,
+    timeLeft: 100,
+    reward,
+    data,
+  };
 };
 
 /** A bare rock at `(x, z)`, for controlling which target the bot picks. */
@@ -180,7 +190,7 @@ describe('balance bot', () => {
 
   it('completes a contract in the first system', () => {
     const s = newGame(1000);
-    runBot(s, { seconds: 600, warp: false });
+    runBot(s, { seconds: 600, warp: false, after: (st) => st.run.contracts.completed >= 1 });
     expect(s.run.contracts.completed).toBeGreaterThanOrEqual(1);
   });
 
@@ -217,6 +227,7 @@ describe('balance bot', () => {
     s.run.contracts.active = {
       id: 9,
       kind: 'deliverIce',
+      faction: 'foundry',
       target: 90,
       progress: 0,
       timeLimit: 300,
@@ -343,13 +354,73 @@ describe('balance bot', () => {
     s.run.bank = { ore: 442, ice: 202, crystal: 0, alloy: 0, fuel: 35 };
     const { reward, data } = contractReward('deliverIce', 6);
     s.run.contracts.offers = [
-      { id: 9, kind: 'deliverIce', target: 6, progress: 0, timeLimit: 360, timeLeft: 100, reward, data },
+      {
+        id: 9,
+        kind: 'deliverIce',
+        faction: 'foundry',
+        target: 6,
+        progress: 0,
+        timeLimit: 360,
+        timeLeft: 100,
+        reward,
+        data,
+      },
     ];
     const cmds = botCommands(s, { warp: false });
     expect(orders(cmds)).toEqual([{ t: 'acceptContract', contractId: 9 }]);
     for (const c of cmds) send(s, c);
     // The contract takes this cycle; the laser is still affordable on the next.
     expect(orders(botCommands(s, { warp: false }))).toEqual([{ t: 'upgrade', shipId: flagship(s.run).id, slot: 0 }]);
+  });
+
+  it('prefers volatile rocks for hazardBounty, smelts alloy for supplyRefined, and follows escort shuttles', () => {
+    const s = orderOnly();
+    const fs = flagship(s.run);
+    fs.pos = { x: 0, z: 0 };
+    s.run.rocks = [rock(1, 'ore', 100, 0), { ...rock(2, 'ore', 0, 200), trait: 'volatile' }];
+    s.run.contracts.active = {
+      id: 10,
+      kind: 'hazardBounty',
+      faction: 'vanguard',
+      target: 3,
+      progress: 0,
+      timeLimit: 360,
+      timeLeft: 300,
+      reward: {},
+      data: 0,
+    };
+    expect(only(botCommands(s, { warp: false }))).toEqual({ t: 'mine', shipId: fs.id, rockId: 2 });
+
+    // supplyRefined queues alloy smelting alongside mining when bank has ore.
+    s.run.bank = { ore: 40, ice: 0, crystal: 0, alloy: 0, fuel: 1000 };
+    s.run.contracts.active = {
+      id: 11,
+      kind: 'supplyRefined',
+      faction: 'foundry',
+      target: 5,
+      progress: 0,
+      timeLimit: 300,
+      timeLeft: 300,
+      reward: {},
+      data: 0,
+    };
+    expect(orders(botCommands(s, { warp: false }))).toContainEqual({ t: 'refine', recipe: 'alloy', count: 5 });
+
+    // escort moves flagship toward shuttle when out of escort comfort range.
+    s.run.bank.ore = 0;
+    s.run.contracts.active = {
+      id: 12,
+      kind: 'escort',
+      faction: 'survey',
+      target: 25,
+      progress: 0,
+      timeLimit: 300,
+      timeLeft: 300,
+      reward: {},
+      data: 0,
+      escort: { pos: { x: 400, z: 0 }, waypoint: { x: 800, z: 0 }, outbound: true },
+    };
+    expect(only(botCommands(s, { warp: false }))).toEqual({ t: 'move', shipId: fs.id, to: { x: 400, z: 0 } });
   });
 });
 
