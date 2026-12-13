@@ -4,6 +4,7 @@
 import type { HazardLevel } from '../../data/hazards';
 import { MODIFIERS } from '../../data/modifiers';
 import { dataGain, warpCost } from '../../sim/economy';
+import { marketHighlight } from '../../sim/market';
 import { describeModifier } from '../../sim/modifiers';
 import { type HazardRating, hazardRating, richestRoute, routeRocks, warpRoutes } from '../../sim/routes';
 import type { Profile, StarClass, StarSystem } from '../../sim/types';
@@ -21,11 +22,12 @@ export interface RouteCard {
   hazard: HazardRating;
   hazardText: string;
   belts: string;
+  market?: string;
   modifiers: { icon: string; name: string; effect: string }[];
 }
 
 /** The text of one route card; `hazards` is the player's hazard setting. */
-export function routeCard(sys: StarSystem, hazards: HazardLevel): RouteCard {
+export function routeCard(sys: StarSystem, hazards: HazardLevel, seed?: number): RouteCard {
   const rating = hazardRating(sys.starClass);
   return {
     title: `${sys.name} · SYS ${sys.number}`,
@@ -34,6 +36,7 @@ export function routeCard(sys: StarSystem, hazards: HazardLevel): RouteCard {
     hazardText:
       hazards === 'off' ? `${rating.text} (hazards are off)` : `${rating.text}${hazards === 'harsh' ? ', harsh' : ''}`,
     belts: `${sys.belts.length} belts · ${routeRocks(sys)} rocks · richness ${Math.round(sys.richness * 100)}%`,
+    ...(seed !== undefined ? { market: marketHighlight(seed, sys) } : {}),
     modifiers: sys.modifiers.map((id) => ({
       icon: MODIFIERS[id].icon,
       name: MODIFIERS[id].name,
@@ -70,7 +73,7 @@ export class WarpPanel {
         const systems = warpRoutes(st().profile);
         const best = richestRoute(systems);
         const cards = systems.map((sys, route) => {
-          const c = routeCard(sys, ctx.settings.value.hazards);
+          const c = routeCard(sys, ctx.settings.value.hazards, st().profile.seed);
           const hazard = h('div', { class: `hazard-${c.hazard}`, text: `⚠ ${c.hazard} · ${c.hazardText}` });
           const btn = h('button', {
             class: 'warp',
@@ -95,6 +98,7 @@ export class WarpPanel {
             h('div', {}, star, ` ${c.star}`),
             hazard,
             h('div', { class: 'dim', text: c.belts }),
+            c.market ? h('div', { class: 'small', text: c.market }) : null,
             h(
               'div',
               { class: 'route-mods' },

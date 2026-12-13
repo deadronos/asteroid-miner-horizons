@@ -12,6 +12,7 @@ import {
   reputationTimeMul,
   type ContractKind,
 } from '../src/data/contracts';
+import { CREDITS_PER_VALUE } from '../src/data/market';
 import { RESOURCES, RESOURCE_INFO, walletValue } from '../src/data/resources';
 import { TUNING } from '../src/data/tuning';
 import { collectWorldLabels, type WorldLabel } from '../src/render/explorationView';
@@ -31,6 +32,7 @@ import { newGame } from '../src/sim/create';
 import { makeRock } from '../src/sim/generate';
 import { SimIndex } from '../src/sim/index';
 import { destroyRock } from '../src/sim/mining';
+import { sellGood } from '../src/sim/market';
 import { queueRefine } from '../src/sim/refining';
 import { deserialize, serialize } from '../src/sim/save';
 import { flagship } from '../src/sim/ships';
@@ -81,7 +83,17 @@ describe('contracts data', () => {
   });
 
   it('gives resource kinds a resource and non-resource kinds a unitValue', () => {
-    const resourceKinds: ContractKind[] = ['deliverOre', 'deliverIce', 'deliverCrystal', 'supplyRefined'];
+    const resourceKinds: ContractKind[] = [
+      'deliverOre',
+      'deliverIce',
+      'deliverCrystal',
+      'supplyRefined',
+      'tradeOre',
+      'tradeIce',
+      'tradeAlloy',
+      'tradeFuel',
+      'tradeCrystal',
+    ];
     const nonResourceKinds = CONTRACT_KINDS.filter((k) => !resourceKinds.includes(k));
     for (const kind of resourceKinds) expect(CONTRACTS[kind].resource).toBeDefined();
     for (const kind of nonResourceKinds) {
@@ -113,7 +125,7 @@ describe('contracts data', () => {
       const def = CONTRACTS[kind];
       expect(def.timeLimit).toBeGreaterThan(0);
       expect(def.base).toBeGreaterThan(0);
-      expect(def.pays.length).toBeGreaterThan(0);
+      expect(def.pays.length > 0 || Boolean(def.trade)).toBe(true);
     }
   });
 });
@@ -165,14 +177,28 @@ describe('contract generation', () => {
   });
 
   it('prices rewards near contractRewardMul of the target value', () => {
-    for (const kind of CONTRACT_KINDS) {
+    for (const kind of CONTRACT_KINDS.filter((k) => !CONTRACTS[k].trade)) {
       const def = CONTRACTS[kind];
       const unitValue = def.resource !== undefined ? RESOURCE_INFO[def.resource].value : def.unitValue!;
       const want = def.base * unitValue * TUNING.contractRewardMul;
-      const { reward, data } = contractReward(kind, def.base);
+      const { reward, credits, data } = contractReward(kind, def.base);
+      // Each pay resource is rounded to whole units, so its value drifts by at most half a unit.
       const drift = def.pays.reduce((s, r) => s + 0.5 * RESOURCE_INFO[r].value, 0);
       expect(walletValue(reward)).toBeGreaterThanOrEqual(want - drift);
       expect(walletValue(reward)).toBeLessThanOrEqual(want + drift);
+      expect(credits).toBe(0);
+      expect(data).toBe(def.data);
+    }
+    for (const kind of CONTRACT_KINDS.filter((k) => CONTRACTS[k].trade)) {
+      const def = CONTRACTS[kind];
+      const unitValue = RESOURCE_INFO[def.resource!].value;
+      const { reward, credits, data } = contractReward(kind, def.base);
+      const wantCredits = Math.max(
+        1,
+        Math.round(def.base * unitValue * CREDITS_PER_VALUE * TUNING.contractTradeRewardMul),
+      );
+      expect(credits).toBe(wantCredits);
+      expect(walletValue(reward)).toBe(0);
       expect(data).toBe(def.data);
     }
   });
@@ -654,5 +680,43 @@ describe('contracts in the tick', () => {
 
     expect(c.progress).toBe(30);
     expect(ship.cargo.ore).toBe(0);
+  });
+
+  it('trade contracts advance only on market sales, pay credits once and survive save round-trip', () => {
+    const state = newGame(7);
+    const { reward, credits, data } = contractReward('tradeAlloy', 10);
+    const c = setActive(state, 'tradeAlloy', 10);
+    c.reward = reward;
+    c.credits = credits;
+    c.data = data;
+
+    // Unloading mined alloy does NOT advance a trade contract; selling on the market does.
+    contractProgress(state, { t: 'deliver', resource: 'alloy', amount: 10 });
+    expect(c.progress).toBe(0);
+
+    state.run.bank.alloy = 10;
+    const res = sellGood(state, 'alloy', 4);
+    expect('error' in res).toBe(false);
+    expect(c.progress).toBe(4);
+
+    // Save round-trip preserves trade contract progress and credit reward.
+    const back = deserialize(serialize(state))!;
+    expect(back.run.contracts.active?.progress).toBe(4);
+    expect(back.run.contracts.active?.credits).toBe(credits);
+
+    const creditsBefore = back.run.credits;
+    sellGood(back, 'alloy', 6);
+    expect(back.run.contracts.active?.progress).toBe(10);
+    const creditsAfterSale = back.run.credits;
+    updateContracts(back, DT);
+    expect(back.run.contracts.active).toBeNull();
+    expect(back.run.contracts.completed).toBe(1);
+    expect(back.run.credits).toBe(creditsAfterSale + credits);
+    expect(creditsAfterSale).toBeGreaterThan(creditsBefore);
+
+    // Next tick does not pay again.
+    updateContracts(back, DT);
+    expect(back.run.credits).toBe(creditsAfterSale + credits);
+    expect(back.run.contracts.completed).toBe(1);
   });
 });

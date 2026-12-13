@@ -18,7 +18,7 @@ import type { Command } from '../src/sim/commands';
 import { tick } from '../src/sim/update';
 import { validateState } from '../src/sim/validate';
 import { goalDone, type GoalId } from '../src/ui/goals';
-// Real saves frozen at versions 2 to 19 (belt trimmed to a few rocks), committed
+// Real saves frozen at versions 2 to 20 (belt trimmed to a few rocks), committed
 // so future bumps stay loadable.
 import FIXTURE from './fixtures/save-v2.json?raw';
 import V3_FIXTURE from './fixtures/save-v3.json?raw';
@@ -38,6 +38,7 @@ import V16_FIXTURE from './fixtures/save-v16.json?raw';
 import V17_FIXTURE from './fixtures/save-v17.json?raw';
 import V18_FIXTURE from './fixtures/save-v18.json?raw';
 import V19_FIXTURE from './fixtures/save-v19.json?raw';
+import V20_FIXTURE from './fixtures/save-v20.json?raw';
 
 // The root tsconfig has `types: []`; referencing @types/node here would leak Node globals into src/.
 interface Fs {
@@ -100,6 +101,7 @@ const currentRun = () => {
     hazards,
     automation: newAutomation(),
     exploration: newExploration(fixture.profile.seed, run.system.number),
+    credits: 0,
   };
 };
 
@@ -139,6 +141,9 @@ const sansGoals = <P extends { stats: object }>(profile: P): P => {
 
 /** `profile` without the v18 `ngPlus` counter. toEqual treats an undefined field as absent. */
 const sansNgPlus = <P extends object>(profile: P): P => ({ ...profile, ngPlus: undefined }) as P;
+
+/** `run` without the v20 `credits` balance. toEqual treats an undefined field as absent. */
+const sansCredits = <R extends { credits?: unknown }>(run: R): R => ({ ...run, credits: undefined });
 
 /** `profile` without the v19 `reputation` map. toEqual treats an undefined field as absent. */
 const sansReputation = <P extends object>(profile: P): P => ({ ...profile, reputation: undefined }) as P;
@@ -892,7 +897,7 @@ describe('automation migration to v9', () => {
     const state = loadFrozen(V8_FIXTURE);
     const { automation, ...run } = state.run;
     expect(automation.outposts).toEqual([]);
-    expect(sansContractFactions(sansExploration(sansShipAuto(run)))).toEqual(before.run);
+    expect(sansCredits(sansContractFactions(sansExploration(sansShipAuto(run))))).toEqual(before.run);
   });
 
   it('keeps a well-formed outpost through a round-trip', () => {
@@ -987,7 +992,7 @@ describe('lifetime stats migration to v11', () => {
         ),
       ),
     ).toEqual(before.profile);
-    expect(sansContractFactions(sansExploration(sansShipAuto(loaded.run)))).toEqual(before.run);
+    expect(sansCredits(sansContractFactions(sansExploration(sansShipAuto(loaded.run))))).toEqual(before.run);
   });
 
   it('unlocks what the seeded stats already reach on the first tick', () => {
@@ -1034,7 +1039,7 @@ describe('ship automation migration to v12', () => {
     const before = JSON.parse(V11_FIXTURE).state;
     const loaded = loadFrozen(V11_FIXTURE);
     expect(sansReputation(sansNgPlus(sansGate(sansDoctrines(sansGoals(loaded.profile)))))).toEqual(before.profile);
-    expect(sansContractFactions(sansExploration(sansShipAuto(loaded.run)))).toEqual(before.run);
+    expect(sansCredits(sansContractFactions(sansExploration(sansShipAuto(loaded.run))))).toEqual(before.run);
   });
 
   it('rejects a current save whose ship flags are not booleans', () => {
@@ -1092,7 +1097,7 @@ describe('first-steps migration to v13', () => {
     const before = JSON.parse(V12_FIXTURE).state;
     const loaded = loadFrozen(V12_FIXTURE);
     expect(sansReputation(sansNgPlus(sansGate(sansDoctrines(sansGoals(loaded.profile)))))).toEqual(before.profile);
-    expect(sansContractFactions(sansExploration(sansAutoBuild(loaded.run)))).toEqual(before.run);
+    expect(sansCredits(sansContractFactions(sansExploration(sansAutoBuild(loaded.run))))).toEqual(before.run);
   });
 
   it('rejects a current save whose first-steps flag is missing or not a boolean', () => {
@@ -1136,12 +1141,12 @@ describe('frozen save fixtures', () => {
     const validated = validateState(migrated);
     if (!validated) throw new Error('validate rejected the v13 fixture');
     expect(sansReputation(sansNgPlus(sansGate(sansDoctrines(validated.profile))))).toEqual(frozen.profile);
-    expect(sansContractFactions(sansExploration(sansAutoBuild(validated.run)))).toEqual(frozen.run);
+    expect(sansCredits(sansContractFactions(sansExploration(sansAutoBuild(validated.run))))).toEqual(frozen.run);
 
     const state = loadFrozen(V13_FIXTURE);
     expect(state.version).toBe(SAVE_VERSION);
     expect(sansReputation(sansNgPlus(sansGate(sansDoctrines(state.profile))))).toEqual(frozen.profile);
-    expect(sansContractFactions(sansExploration(sansAutoBuild(state.run)))).toEqual(frozen.run);
+    expect(sansCredits(sansContractFactions(sansExploration(sansAutoBuild(state.run))))).toEqual(frozen.run);
   });
 
   // Seed 4242, hazards on, stopped at the first tick after a warp with a second ship (622 sim seconds, system 2). Belt trimmed to eight rocks.
@@ -1155,7 +1160,7 @@ describe('frozen save fixtures', () => {
       ...frozen.profile,
       doctrines: emptyDoctrines(),
     });
-    expect(sansContractFactions(sansExploration(state.run))).toEqual(frozen.run);
+    expect(sansCredits(sansContractFactions(sansExploration(state.run)))).toEqual(frozen.run);
   });
 });
 
@@ -1178,7 +1183,7 @@ describe('horizon gate migration to v16', () => {
     const state = loadFrozen(V16_FIXTURE);
     expect(state.version).toBe(SAVE_VERSION);
     expect(sansReputation(sansNgPlus(state.profile))).toEqual(frozen.profile);
-    expect(sansContractFactions(sansExploration(state.run))).toEqual(frozen.run);
+    expect(sansCredits(sansContractFactions(sansExploration(state.run)))).toEqual(frozen.run);
     const again = deserialize(serialize(state));
     expect(again && serialize(again)).toBe(serialize(state));
   });
@@ -1203,7 +1208,7 @@ describe('doctrine migration to v15', () => {
       stats: { ...frozen.profile.stats, gates: 0 },
       gate: freshGate(),
     });
-    expect(sansContractFactions(sansExploration(state.run))).toEqual(frozen.run);
+    expect(sansCredits(sansContractFactions(sansExploration(state.run)))).toEqual(frozen.run);
     const again = deserialize(serialize(state));
     expect(again && serialize(again)).toBe(serialize(state));
   });
@@ -1225,7 +1230,7 @@ describe('exploration migration to v17', () => {
     expect(state.version).toBe(SAVE_VERSION);
     expect(sansReputation(sansNgPlus(state.profile))).toEqual(frozen.profile);
     expect(state.profile.ngPlus).toBe(0);
-    expect(sansContractFactions(state.run)).toEqual(frozen.run);
+    expect(sansCredits(sansContractFactions(state.run))).toEqual(frozen.run);
     const again = deserialize(serialize(state));
     expect(again && serialize(again)).toBe(serialize(state));
   });
@@ -1245,7 +1250,7 @@ describe('New Game+ cycle migration to v18', () => {
     const state = loadFrozen(V18_FIXTURE);
     expect(state.version).toBe(SAVE_VERSION);
     expect(sansReputation(state.profile)).toEqual(frozen.profile);
-    expect(sansContractFactions(state.run)).toEqual(frozen.run);
+    expect(sansCredits(sansContractFactions(state.run))).toEqual(frozen.run);
     const again = deserialize(serialize(state));
     expect(again && serialize(again)).toBe(serialize(state));
   });
@@ -1266,14 +1271,15 @@ describe('faction reputation migration to v19', () => {
     expect(state.run.contracts.active?.faction).toBe('survey');
   });
 
-  it('save-v19 fixture round-trips through fromData', () => {
+  it('v19 fixture migrates to current version with credits at 0', () => {
     const frozen = JSON.parse(V19_FIXTURE).state as SaveData;
     expect(frozen.version).toBe(19);
     expect(frozen.profile.reputation).toEqual(emptyReputation());
     const state = loadFrozen(V19_FIXTURE);
     expect(state.version).toBe(SAVE_VERSION);
     expect(state.profile).toEqual(frozen.profile);
-    expect(state.run).toEqual(frozen.run);
+    expect(sansCredits(state.run)).toEqual(frozen.run);
+    expect(state.run.credits).toBe(0);
     const again = deserialize(serialize(state));
     expect(again && serialize(again)).toBe(serialize(state));
   });
@@ -1312,6 +1318,35 @@ describe('faction reputation migration to v19', () => {
         ),
       ),
     ).toBeNull();
+  });
+});
+
+describe('market credits migration to v20', () => {
+  it('v19 fixture migrates with credits at 0', () => {
+    const state = loadFrozen(V19_FIXTURE);
+    expect(state.version).toBe(SAVE_VERSION);
+    expect(state.run.credits).toBe(0);
+  });
+
+  it('save-v20 fixture round-trips through fromData', () => {
+    const frozen = JSON.parse(V20_FIXTURE).state as SaveData;
+    expect(frozen.version).toBe(20);
+    expect(frozen.run.credits).toBe(0);
+    expect(frozen.profile.reputation).toEqual(emptyReputation());
+    const state = loadFrozen(V20_FIXTURE);
+    expect(state.version).toBe(SAVE_VERSION);
+    expect(state.profile).toEqual(frozen.profile);
+    expect(state.run).toEqual(frozen.run);
+    const again = deserialize(serialize(state));
+    expect(again && serialize(again)).toBe(serialize(state));
+  });
+
+  it('rejects a current save whose credits is missing, negative or non-finite', () => {
+    for (const credits of [undefined, null, -1, '10']) {
+      expect(deserialize(JSON.stringify(saveCurrent({ credits })))).toBeNull();
+    }
+    const infText = JSON.stringify(saveCurrent({ credits: '__INF__' })).replace('"__INF__"', '1e999');
+    expect(deserialize(infText)).toBeNull();
   });
 });
 

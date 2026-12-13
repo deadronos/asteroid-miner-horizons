@@ -159,6 +159,7 @@ export interface Contract {
   /** Offer: seconds left on the board. Active: seconds left to complete. */
   timeLeft: number;
   reward: Cost;
+  credits?: number;
   data: number;
   /** Present on active `escort` contracts: the shuttle's position and route. */
   escort?: EscortRoute;
@@ -221,6 +222,8 @@ export interface Run {
   nextId: number;
   time: number;
   bank: Wallet;
+  /** Station market credits for this run (resets on warp). */
+  credits: number;
   /** Prestige value deposited this run (drives Horizon Data on warp). */
   runValue: number;
   ships: Ship[];

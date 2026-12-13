@@ -74,6 +74,8 @@ export const TUNING = {
   contractGrowth: 1.15,
   /** Reward value as a fraction of the target's own value. */
   contractRewardMul: 0.58,
+  /** Bonus credits paid by trade contracts as a share of target value (kept below market spread). */
+  contractTradeRewardMul: 0.14,
   /** Value of the units in one large rock (≈42 units at radius 30–44, ore/ice mix), used to price breakLarge rewards. */
   contractRockValue: 45,
   /** Value per belt sensor scan, used to price surveyScan rewards. */

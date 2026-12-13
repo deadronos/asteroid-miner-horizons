@@ -6,6 +6,7 @@ import { makeOutpost } from '../src/sim/automation';
 import { newGame } from '../src/sim/create';
 import { halve, investedCost, scrapValue, warpCost } from '../src/sim/economy';
 import { makeRock } from '../src/sim/generate';
+import { marketPrices } from '../src/sim/market';
 import { describeModifiers, rollModifiers } from '../src/sim/modifiers';
 import { handlers } from '../src/sim/handlers';
 import { warpRoutes } from '../src/sim/routes';
@@ -553,7 +554,78 @@ describe('command handlers', () => {
     s.run.selectedId = 0;
     handlers.select(s, { t: 'select', shipId: fs.id });
     expect(s.run.selectedId).toBe(fs.id);
-    expect(Object.keys(handlers)).toHaveLength(27);
+    expect(Object.keys(handlers)).toHaveLength(29);
+  });
+
+  describe('station market commands', () => {
+    it('marketSell debits bank, credits run.credits and logs', () => {
+      const s = newGame(7);
+      s.run.bank.ore = 50;
+      s.run.credits = 10;
+      const p = marketPrices(s.profile.seed, s.run.system).ore;
+
+      send(s, { t: 'marketSell', resource: 'ore', count: 20 });
+
+      expect(s.run.bank.ore).toBe(30);
+      expect(s.run.credits).toBe(10 + 20 * p.sell);
+      expect(s.out.log.at(-1)).toMatchObject({ level: 'info', text: expect.stringMatching(/^Market: sold 20/) });
+    });
+
+    it('marketBuy debits run.credits, credits bank and logs', () => {
+      const s = newGame(7);
+      const p = marketPrices(s.profile.seed, s.run.system).ice;
+      s.run.credits = 10 * p.buy + 5;
+      const iceBefore = s.run.bank.ice;
+
+      send(s, { t: 'marketBuy', resource: 'ice', count: 10 });
+
+      expect(s.run.credits).toBe(5);
+      expect(s.run.bank.ice).toBe(iceBefore + 10);
+      expect(s.out.log.at(-1)).toMatchObject({ level: 'info', text: expect.stringMatching(/^Market: bought 10/) });
+    });
+
+    it('marketBuy rejects insufficient credits, bad counts and unknown resources without touching state', () => {
+      const s = newGame(7);
+      s.run.credits = 5;
+      const bankBefore = JSON.stringify(s.run.bank);
+
+      send(s, { t: 'marketBuy', resource: 'alloy', count: 1 });
+      expect(s.out.log.at(-1)).toMatchObject({ level: 'warn' });
+      expect(s.run.credits).toBe(5);
+      expect(JSON.stringify(s.run.bank)).toBe(bankBefore);
+
+      send(s, { t: 'marketBuy', resource: 'ore', count: 0 });
+      expect(s.out.log.at(-1)).toMatchObject({ level: 'warn', text: 'Invalid amount.' });
+      expect(s.run.credits).toBe(5);
+      expect(JSON.stringify(s.run.bank)).toBe(bankBefore);
+
+      send(s, { t: 'marketBuy', resource: 'unobtainium' as never, count: 1 });
+      expect(s.out.log.at(-1)).toMatchObject({ level: 'warn', text: 'Unknown resource.' });
+      expect(s.run.credits).toBe(5);
+      expect(JSON.stringify(s.run.bank)).toBe(bankBefore);
+    });
+
+    it('marketSell rejects insufficient bank, bad counts and unknown resources without touching state', () => {
+      const s = newGame(7);
+      s.run.bank.crystal = 0;
+      s.run.credits = 12;
+      const bankBefore = JSON.stringify(s.run.bank);
+
+      send(s, { t: 'marketSell', resource: 'crystal', count: 1 });
+      expect(s.out.log.at(-1)).toMatchObject({ level: 'warn' });
+      expect(s.run.credits).toBe(12);
+      expect(JSON.stringify(s.run.bank)).toBe(bankBefore);
+
+      send(s, { t: 'marketSell', resource: 'ore', count: -3 });
+      expect(s.out.log.at(-1)).toMatchObject({ level: 'warn', text: 'Invalid amount.' });
+      expect(s.run.credits).toBe(12);
+      expect(JSON.stringify(s.run.bank)).toBe(bankBefore);
+
+      send(s, { t: 'marketSell', resource: 'unobtainium' as never, count: 1 });
+      expect(s.out.log.at(-1)).toMatchObject({ level: 'warn', text: 'Unknown resource.' });
+      expect(s.run.credits).toBe(12);
+      expect(JSON.stringify(s.run.bank)).toBe(bankBefore);
+    });
   });
 
   it('warp leaves outposts behind with a warning', () => {

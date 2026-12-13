@@ -49,9 +49,10 @@ import { CONTRACTS } from '../src/data/contracts';
 import { gateOpen, gateRemainder, gateStageCost } from '../src/data/gate';
 import { HULLS, type HullId } from '../src/data/hulls';
 import { DOCTRINE_PAIR_IDS, DOCTRINE_PAIRS } from '../src/data/doctrines';
+import { CREDITS_PER_VALUE } from '../src/data/market';
 import type { PerkId } from '../src/data/perks';
 import { RECIPES } from '../src/data/refining';
-import { canAfford, pay, RESOURCES, type Cost, type Wallet } from '../src/data/resources';
+import { canAfford, pay, RESOURCES, type Cost, type Resource, type Wallet } from '../src/data/resources';
 import { TUNING } from '../src/data/tuning';
 import { DEFAULT_FLEET_AUTO } from '../src/sim/assists';
 import type { Command } from '../src/sim/commands';
@@ -71,6 +72,7 @@ import { outpostAt, outpostBlock } from '../src/sim/automation';
 import { anomalies, isClaimed, isRevealed, pingReady } from '../src/sim/exploration';
 import { findRock } from '../src/sim/generate';
 import { cometPathEscape, flareShelter, inFlareZone } from '../src/sim/hazards';
+import { marketPrices, maxBuy } from '../src/sim/market';
 import { batchCost, batchesPerCycle, cycleTime, queuedOutput, refineBlock } from '../src/sim/refining';
 import { richestRoute, warpRoutes } from '../src/sim/routes';
 import {
@@ -226,8 +228,9 @@ function pilotCommands(state: GameState, opts: BotOptions): Command[] {
   const outpost = nextOutpost(state, fs, wc);
   if (outpost) return [...ping, ...(refine ? [refine] : NO_COMMANDS), outpost];
 
+  const trade = marketTrade(state, wc, want);
   const order = flagshipOrder(state, fs, st, wc, want);
-  return [...ping, ...(refine ? [refine] : NO_COMMANDS), ...order];
+  return [...ping, ...(refine ? [refine] : NO_COMMANDS), ...(trade ? [trade] : NO_COMMANDS), ...order];
 }
 
 /** Price checks shared by every purchase: the ice reserve, and smelting an alloy shortfall from ore. */
@@ -590,18 +593,112 @@ function refineContractAlloy(state: GameState, keepOre: number): Command | null 
   return 'n' in block ? { t: 'refine', recipe: 'alloy', count: block.n } : null;
 }
 
-/** First offered contract this system can serve (crystal only where crystal rocks exist, hazardBounty where volatile/comets exist). */
+/** First offered contract this system can serve (crystal only where crystal rocks exist, hazardBounty where volatile/comets exist, never tradeFuel/tradeIce since warp reserves ice and fuel). */
 function nextContract(state: GameState): Command | null {
-  const { run } = state;
+  const { run, profile } = state;
   if (run.contracts.active) return null;
   const hasCrystal = run.rocks.some((r) => r.kind === 'crystal');
   const hasHazard = run.rocks.some((r) => r.trait === 'volatile' || r.comet);
-  const offer = run.contracts.offers.find((o) => {
-    if (o.kind === 'deliverCrystal') return hasCrystal;
-    if (o.kind === 'hazardBounty') return hasHazard;
+  const serviceable = run.contracts.offers.filter((o) => {
+    const def = CONTRACTS[o.kind];
+    if (def.resource === 'crystal' && !hasCrystal) return false;
+    if (o.kind === 'hazardBounty' && !hasHazard) return false;
+    if (o.kind === 'tradeFuel' || o.kind === 'tradeIce') return false;
+    if (o.kind === 'tradeAlloy' && profile.warps < 1) return false;
     return true;
   });
+  // Prefer non-trade contracts when available; accept trade contracts when serviceable or when surplus is ready.
+  const offer = serviceable.find((o) => !CONTRACTS[o.kind].trade) ?? serviceable[0];
   return offer ? { t: 'acceptContract', contractId: offer.id } : null;
+}
+
+/**
+ * Simple station-market rule: spend credits on missing alloy/crystal/ice when
+ * needed for purchases or warp; sell surplus ore/crystal above hull & outpost
+ * reserves (never selling alloy or starving fleet/outpost construction).
+ */
+function marketTrade(state: GameState, wc: number, want: Command | null): Command | null {
+  const { run, profile } = state;
+  const prices = marketPrices(profile.seed, run.system);
+  const fuelHave = run.bank.fuel + queuedOutput(run, 'fuel');
+  const fuelNeed = Math.max(0, wc - fuelHave);
+  const iceNeed = Math.max(0, Math.ceil(fuelNeed * ICE_PER_FUEL - run.bank.ice));
+
+  // 1. Spend credits on needed resources (alloy/crystal for builds, or ice when fuel-ready/short).
+  if (run.credits > 0) {
+    if (
+      profile.warps >= 1 &&
+      run.bank.alloy < 30 &&
+      prices.alloy.buy <= prices.alloy.base * 1.15 &&
+      run.credits >= prices.alloy.buy
+    ) {
+      const count = Math.min(10, maxBuy(state, 'alloy'));
+      if (count >= 1) return { t: 'marketBuy', resource: 'alloy', count };
+    }
+    if (
+      !want &&
+      profile.warps >= 1 &&
+      run.bank.crystal < 15 &&
+      prices.crystal.buy <= prices.crystal.base * 1.15 &&
+      run.credits >= prices.crystal.buy
+    ) {
+      const count = Math.min(5, maxBuy(state, 'crystal'));
+      if (count >= 1) return { t: 'marketBuy', resource: 'crystal', count };
+    }
+    // Only buy warp ice/fuel once fleet build-up is underway (or in system 1 after opening).
+    const readyToWarp = profile.warps === 0 ? openingDone(state) : run.ships.length >= 4;
+    if (iceNeed > 0 && readyToWarp) {
+      if (fuelNeed > 0 && run.credits >= prices.fuel.buy && prices.fuel.buy <= ICE_PER_FUEL * prices.ice.buy) {
+        const count = Math.min(Math.ceil(fuelNeed), maxBuy(state, 'fuel'));
+        if (count >= 1) return { t: 'marketBuy', resource: 'fuel', count };
+      }
+      if (run.credits >= prices.ice.buy) {
+        const count = Math.min(iceNeed, maxBuy(state, 'ice'));
+        if (count >= 1) return { t: 'marketBuy', resource: 'ice', count };
+      }
+    }
+    if (fuelHave >= wc * 0.8 && run.credits >= prices.ore.buy * 10) {
+      const pick: Resource = prices.alloy.buy / prices.alloy.base < prices.ore.buy / prices.ore.base ? 'alloy' : 'ore';
+      const count = Math.min(15, maxBuy(state, pick));
+      if (count >= 1) return { t: 'marketBuy', resource: pick, count };
+    }
+  }
+
+  if (want) return null;
+
+  // Reserves the bot keeps for hulls, outposts, upgrades and warp fuel.
+  const keepIce = Math.ceil(iceReserve(wc) + fuelNeed * ICE_PER_FUEL + 25);
+  const keepOre = profile.warps === 0 ? 180 : 220;
+  const reserve: Record<Resource, number> = {
+    ore: keepOre,
+    ice: keepIce,
+    crystal: profile.warps >= 6 ? 25 : 10,
+    alloy: profile.warps >= 6 ? 50 : 35,
+    fuel: wc,
+  };
+
+  // 2. Fulfill active trade contract when surplus is available above reserves.
+  const active = run.contracts.active;
+  if (active && CONTRACTS[active.kind].trade && CONTRACTS[active.kind].resource) {
+    const r = CONTRACTS[active.kind].resource!;
+    const rem = Math.max(1, Math.ceil(active.target - active.progress));
+    const avail = Math.floor(run.bank[r] - reserve[r]);
+    const minBatch = r === 'crystal' ? 1 : Math.min(10, rem);
+    if (avail >= minBatch) return { t: 'marketSell', resource: r, count: Math.min(rem, avail) };
+  }
+
+  // 3. Sell surplus raw goods (ore/crystal) above reserves when prices are fair.
+  if (profile.warps >= 1 && run.credits < 25 * CREDITS_PER_VALUE) {
+    for (const r of ['crystal', 'ore'] as const) {
+      const avail = Math.floor(run.bank[r] - reserve[r]);
+      const min = r === 'crystal' ? 4 : 40;
+      if (avail >= min && prices[r].sell >= prices[r].base * 0.86) {
+        return { t: 'marketSell', resource: r, count: Math.min(avail, r === 'ore' ? 40 : 8) };
+      }
+    }
+  }
+
+  return null;
 }
 
 /**

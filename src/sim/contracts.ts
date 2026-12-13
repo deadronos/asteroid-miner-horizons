@@ -17,6 +17,7 @@ import {
   type FactionId,
   type FactionReputation,
 } from '../data/contracts';
+import { CREDITS_PER_VALUE } from '../data/market';
 import {
   credit,
   formatCost,
@@ -68,15 +69,27 @@ export function adjustReputation(profile: Profile, faction: FactionId, delta: nu
   return nextRep - prev;
 }
 
-/** Reward for completing `target` units of `kind` at faction standing `rep`, split evenly by value over pay resources. */
-export function contractReward(kind: ContractKind, target: number, rep = 0): { reward: Cost; data: number } {
+/**
+ * Reward for completing `target` units of `kind` at faction standing `rep`, split evenly by
+ * value over pay resources (or unscaled market credits for trade contracts so sell+bonus < buy holds).
+ */
+export function contractReward(
+  kind: ContractKind,
+  target: number,
+  rep = 0,
+): { reward: Cost; credits: number; data: number } {
   const def = CONTRACTS[kind];
   const unitValue =
     def.resource !== undefined ? RESOURCE_INFO[def.resource].value : (def.unitValue ?? TUNING.contractRockValue);
+  const data = def.data + reputationBonusData(rep);
+  if (def.trade) {
+    const credits = Math.max(1, Math.round(target * unitValue * CREDITS_PER_VALUE * TUNING.contractTradeRewardMul));
+    return { reward: {}, credits, data };
+  }
   const share = (target * unitValue * TUNING.contractRewardMul * reputationRewardMul(rep)) / def.pays.length;
   const reward: Cost = {};
   for (const r of def.pays) reward[r] = Math.round(share / RESOURCE_INFO[r].value);
-  return { reward, data: def.data + reputationBonusData(rep) };
+  return { reward, credits: 0, data };
 }
 
 /**
@@ -107,7 +120,7 @@ export function rollContract(
   const rep = clampReputation(reputation[faction] ?? 0);
   const target = Math.round(def.base * TUNING.contractGrowth ** (system - 1));
   const timeLimit = Math.round(def.timeLimit * reputationTimeMul(rep));
-  const { reward, data } = contractReward(kind, target, rep);
+  const { reward, credits, data } = contractReward(kind, target, rep);
   return {
     id: board.nextId++,
     kind,
@@ -117,6 +130,7 @@ export function rollContract(
     timeLimit,
     timeLeft: TUNING.contractOfferTtl,
     reward,
+    ...(credits > 0 ? { credits } : {}),
     data,
   };
 }
@@ -162,6 +176,7 @@ export function escortInRange(state: GameState, index?: SimIndex): boolean {
 /** A finished action the sim reports so a matching active contract can count it. */
 export type ContractEvent =
   | { t: 'deliver'; resource: Resource; amount: number }
+  | { t: 'trade'; resource: Resource; amount: number }
   | { t: 'break'; size: RockSize; trait?: RockTrait; comet?: true }
   | { t: 'refine'; resource: RefinedResource; amount: number }
   | { t: 'survey'; amount: number }
@@ -174,8 +189,12 @@ export type ContractEvent =
 export function contractProgress(state: GameState, ev: ContractEvent): void {
   const c = state.run.contracts.active;
   if (!c) return;
+  const def = CONTRACTS[c.kind];
   if (ev.t === 'deliver') {
-    if (!DELIVER_KINDS.has(c.kind) || CONTRACTS[c.kind].resource !== ev.resource) return;
+    if (!DELIVER_KINDS.has(c.kind) || def.resource !== ev.resource) return;
+    c.progress += ev.amount;
+  } else if (ev.t === 'trade') {
+    if (!def.trade || def.resource !== ev.resource) return;
     c.progress += ev.amount;
   } else if (ev.t === 'refine') {
     if (c.kind !== 'supplyRefined' || CONTRACTS[c.kind].resource !== ev.resource) return;
@@ -232,17 +251,24 @@ export function updateContracts(state: GameState, dt: number, index?: SimIndex):
   // Completion is checked before the timer so a last-tick delivery still counts.
   if (c.progress >= c.target) {
     credit(run.bank, c.reward);
+    const gainCredits = c.credits ?? 0;
+    if (gainCredits > 0) run.credits += gainCredits;
     profile.data += c.data;
     profile.dataEarned += c.data;
     board.completed++;
     profile.stats.contracts += 1;
     board.rewardValue += walletValue(c.reward);
     const repGain = adjustReputation(profile, c.faction, 1);
-    const hd = c.data > 0 ? ` +${c.data} HD` : '';
-    const repNote = repGain > 0 ? ` (+1 ${FACTIONS[c.faction].short} rep)` : '';
+    const parts: string[] = [];
+    const rw = formatCost(c.reward);
+    if (rw !== 'free') parts.push(`+${rw}`);
+    if (gainCredits > 0) parts.push(`+${gainCredits} ¤`);
+    if (c.data > 0) parts.push(`+${c.data} HD`);
+    if (repGain > 0) parts.push(`(+1 ${FACTIONS[c.faction].short} rep)`);
+    const bonus = parts.length ? ` ${parts.join(' ')}` : '';
     state.out.log.push({
       level: 'major',
-      text: `Contract complete: ${describeContract(c)}. +${formatCost(c.reward)}${hd}${repNote}`,
+      text: `Contract complete: ${describeContract(c)}.${bonus}`,
       event: 'contractDone',
     });
     board.active = null;

@@ -82,16 +82,17 @@ describe('warp routes', () => {
 });
 
 describe('route card', () => {
-  it('shows the star, hazard, belts and modifiers at a glance', () => {
+  it('shows the star, hazard, belts, market highlight and modifiers at a glance', () => {
     let sys = generateSystem(1, 4, 0);
     for (let seed = 1; sys.modifiers.length === 0; seed++) sys = generateSystem(seed, 4, 1);
-    const c = routeCard(sys, 'normal');
+    const c = routeCard(sys, 'normal', 1);
     expect(c.title).toBe(`${sys.name} · SYS 4`);
     expect(c.star).toMatch(new RegExp(`^${sys.starClass}-class `));
     expect(c.hazard).toBe(hazardRating(sys.starClass).level);
     expect(c.belts).toBe(
       `${sys.belts.length} belts · ${routeRocks(sys)} rocks · richness ${Math.round(sys.richness * 100)}%`,
     );
+    expect(c.market).toMatch(/^Market: /);
     expect(c.modifiers.map((m) => m.name)).toEqual(sys.modifiers.map((id) => MODIFIERS[id].name));
   });
 

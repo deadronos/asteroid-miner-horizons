@@ -576,10 +576,65 @@ button.buy small {
   letter-spacing: 1px;
 }
 
-/* Refinery (right, below the ship) */
+/* Refinery / Market station panel (right, below the ship) */
 #refinery {
   width: 300px;
   flex-shrink: 0;
+}
+.station-head {
+  display: flex;
+  align-items: center;
+}
+.station-tabs {
+  flex-wrap: nowrap;
+  gap: 3px;
+  min-width: 0;
+}
+.station-tabs button.tab {
+  padding: 2px 7px;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.market-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+.market-credits {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #ffe680;
+}
+.qty-bar {
+  gap: 3px;
+  flex-wrap: nowrap;
+}
+button.qty {
+  padding: 2px 6px;
+  font-size: 11px;
+  color: var(--dim);
+}
+button.qty.active {
+  color: var(--txt);
+  border-color: var(--accent);
+}
+.price-shift {
+  font-size: 10.5px;
+  font-weight: 600;
+  margin-left: 4px;
+}
+.price-shift.high {
+  color: var(--warn);
+}
+.price-shift.low {
+  color: var(--accent);
+}
+.market-row .nm b {
+  white-space: nowrap;
 }
 
 /* Log + help */
@@ -926,6 +981,13 @@ button.buy small {
 .compact #ship,
 .compact #refinery {
   width: 260px;
+}
+.compact .station-tabs button.tab {
+  padding: 1px 6px;
+  font-size: 11px;
+}
+.compact button.qty {
+  padding: 1px 5px;
 }
 .compact #log {
   max-height: 64px;

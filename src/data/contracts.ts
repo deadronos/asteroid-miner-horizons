@@ -61,8 +61,12 @@ export type ContractKind =
   | 'surveyScan'
   | 'supplyRefined'
   | 'hazardBounty'
-  | 'escort';
-
+  | 'escort'
+  | 'tradeOre'
+  | 'tradeIce'
+  | 'tradeAlloy'
+  | 'tradeFuel'
+  | 'tradeCrystal';
 export const CONTRACT_KINDS: readonly ContractKind[] = [
   'deliverOre',
   'deliverIce',
@@ -72,6 +76,11 @@ export const CONTRACT_KINDS: readonly ContractKind[] = [
   'supplyRefined',
   'hazardBounty',
   'escort',
+  'tradeOre',
+  'tradeIce',
+  'tradeAlloy',
+  'tradeFuel',
+  'tradeCrystal',
 ];
 
 export interface ContractDef {
@@ -80,15 +89,17 @@ export interface ContractDef {
   factions: readonly FactionId[];
   /** First system number this contract can be offered in. */
   minSystem: number;
-  /** Delivered or refined resource; absent for non-resource contracts. */
+  /** Delivered, refined or traded resource; absent for non-resource contracts. */
   resource?: Resource;
   /** Value per unit of `target` when `resource` is absent. */
   unitValue?: number;
+  /** True when fulfilled by selling goods on the station market rather than unloading cargo. */
+  trade?: true;
   /** Target at system 1 (units, rocks, scans, bounties or seconds); scaled per system. */
   base: number;
   /** Seconds to complete once accepted (before reputation bonus). */
   timeLimit: number;
-  /** Resource kind(s) the reward is paid in; split evenly by value. */
+  /** Resource kind(s) the reward is paid in; split evenly by value (empty for credit-paying trade contracts). */
   pays: readonly Resource[];
   /** Base Horizon Data paid on completion. */
   data: number;
@@ -96,11 +107,30 @@ export interface ContractDef {
   describe: (target: number) => string;
 }
 
-/** Goal text for delivering `target` units of one resource. */
-const deliver =
-  (resource: Resource) =>
+/** Goal text for delivering or selling `target` units of one resource. */
+const goal =
+  (verb: string, resource: Resource) =>
   (target: number): string =>
-    `Deliver ${target} ${RESOURCE_INFO[resource].icon} ${RESOURCE_INFO[resource].name.toLowerCase()}`;
+    `${verb} ${target} ${RESOURCE_INFO[resource].icon} ${RESOURCE_INFO[resource].name.toLowerCase()}`;
+
+const mkTrade = (
+  kind: ContractKind,
+  factions: readonly FactionId[],
+  resource: Resource,
+  base: number,
+  data = 0,
+): ContractDef => ({
+  kind,
+  factions,
+  minSystem: 2,
+  resource,
+  trade: true,
+  base,
+  timeLimit: 360,
+  pays: [],
+  data,
+  describe: goal('Sell', resource),
+});
 
 export const CONTRACTS: Record<ContractKind, ContractDef> = {
   deliverOre: {
@@ -112,7 +142,7 @@ export const CONTRACTS: Record<ContractKind, ContractDef> = {
     timeLimit: 300,
     pays: ['ice'],
     data: 0,
-    describe: deliver('ore'),
+    describe: goal('Deliver', 'ore'),
   },
   deliverIce: {
     kind: 'deliverIce',
@@ -123,7 +153,7 @@ export const CONTRACTS: Record<ContractKind, ContractDef> = {
     timeLimit: 300,
     pays: ['ore'],
     data: 0,
-    describe: deliver('ice'),
+    describe: goal('Deliver', 'ice'),
   },
   deliverCrystal: {
     kind: 'deliverCrystal',
@@ -134,7 +164,7 @@ export const CONTRACTS: Record<ContractKind, ContractDef> = {
     timeLimit: 360,
     pays: ['ore', 'ice'],
     data: 1,
-    describe: deliver('crystal'),
+    describe: goal('Deliver', 'crystal'),
   },
   breakLarge: {
     kind: 'breakLarge',
@@ -191,6 +221,11 @@ export const CONTRACTS: Record<ContractKind, ContractDef> = {
     data: 0,
     describe: (target) => `Escort shuttle for ${target}s`,
   },
+  tradeOre: mkTrade('tradeOre', ['foundry', 'vanguard'], 'ore', 80),
+  tradeIce: mkTrade('tradeIce', ['foundry', 'survey'], 'ice', 50),
+  tradeAlloy: mkTrade('tradeAlloy', ['foundry'], 'alloy', 18),
+  tradeFuel: mkTrade('tradeFuel', ['foundry', 'survey'], 'fuel', 10),
+  tradeCrystal: mkTrade('tradeCrystal', ['survey'], 'crystal', 6, 1),
 };
 
 /** Default contractor for a contract kind (used for legacy save migrations). */

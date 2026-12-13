@@ -43,8 +43,12 @@ export function factionTip(faction: FactionId, rep: number): string {
 
 /** Offer metadata line: payout, bonus HD, active timer and board expiry. */
 export function offerMeta(c: Contract): string {
-  const hd = c.data ? ` +${c.data} ✦` : '';
-  return `${formatCost(c.reward)}${hd} · ⏱ ${formatCountdown(c.timeLimit)} · exp ${formatCountdown(c.timeLeft)}`;
+  const parts: string[] = [];
+  const rw = formatCost(c.reward);
+  if (rw !== 'free') parts.push(rw);
+  if (c.credits) parts.push(`+${c.credits} ¤`);
+  if (c.data) parts.push(`+${c.data} ✦`);
+  return `${parts.join(' ')} · ⏱ ${formatCountdown(c.timeLimit)} · exp ${formatCountdown(c.timeLeft)}`;
 }
 
 /** Live countdown line for the active contract. */

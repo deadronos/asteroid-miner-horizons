@@ -293,6 +293,7 @@ function isContract(c: unknown): boolean {
     finite(c.timeLimit) &&
     finite(c.timeLeft) &&
     finite(c.data) &&
+    (c.credits === undefined || (finite(c.credits) && c.credits >= 0)) &&
     (c.escort === undefined || isEscortRoute(c.escort)) &&
     isObj(reward) &&
     !Array.isArray(reward) &&
@@ -410,7 +411,7 @@ export function validateState(data: SaveData): GameState | null {
     return null;
   // The tick steps these every frame, so a missing or non-finite one would turn NaN and stay that way.
   if (!isRng(run.rng) || !finite(run.nextId) || !finite(run.time) || !finite(run.runValue)) return null;
-  if (!finite(run.regrowTimer) || !finite(run.selectedId)) return null;
+  if (!finite(run.regrowTimer) || !finite(run.selectedId) || !finite(run.credits) || run.credits < 0) return null;
   if (!isSystem(run.system)) return null;
   if (!run.rocks.every(isRock) || !run.pickups.every(isPickup)) return null;
   // Duplicate ids would cause tick logic to operate on the wrong entity.

@@ -151,7 +151,16 @@ export class Hud {
       fold('fleet', left, (body) => createFleetPanel(body, ctx)),
       fold('contracts', left, (body) => createContractsPanel(body, ctx)),
       fold('ship', right, (body) => createShipPanel(body, ctx)),
-      fold('refinery', right, (body) => createRefineryPanel(body, ctx)),
+      fold('refinery', right, (body) =>
+        createRefineryPanel(body, ctx, () => {
+          if (isCollapsed('refinery', settings.value.hudCollapsed, getState(), this.narrow)) {
+            settings.set({
+              hudCollapsed: toggledCollapse('refinery', settings.value.hudCollapsed, getState(), this.narrow),
+            });
+            this.applyCollapse(true);
+          }
+        }),
+      ),
       createGoalsPanel(mk('goals', 'hud hidden', stack), ctx),
     ];
     this.log.id = 'log';
