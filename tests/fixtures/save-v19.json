@@ -55,7 +55,12 @@
         "summary": null,
         "acknowledged": false
       },
-      "ngPlus": 0
+      "ngPlus": 0,
+      "reputation": {
+        "foundry": 0,
+        "survey": 0,
+        "vanguard": 0
+      }
     },
     "run": {
       "system": {
@@ -722,7 +727,8 @@
               "ore": 78,
               "ice": 52
             },
-            "data": 0
+            "data": 0,
+            "faction": "foundry"
           },
           {
             "id": 4,
@@ -734,7 +740,8 @@
             "reward": {
               "ice": 67
             },
-            "data": 0
+            "data": 0,
+            "faction": "foundry"
           },
           {
             "id": 5,
@@ -746,7 +753,8 @@
             "reward": {
               "ore": 90
             },
-            "data": 0
+            "data": 0,
+            "faction": "foundry"
           }
         ],
         "active": {
@@ -760,7 +768,8 @@
             "ore": 16,
             "ice": 11
           },
-          "data": 1
+          "data": 1,
+          "faction": "survey"
         },
         "completed": 1,
         "failed": 0,
@@ -802,8 +811,7 @@
         "pingCd": 0,
         "revealed": [],
         "claimed": []
-      },
-      "credits": 0
+      }
     }
   }
 }

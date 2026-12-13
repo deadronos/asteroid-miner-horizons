@@ -1,6 +1,6 @@
 // The fixed-step simulation tick. Order of operations:
 // commands → time and sensor cooldown → orbits → rocks → hazards → outposts → ships (pilot, collide, heat, dock) →
-// exploration (derelict salvage) → pickups → belt regrowth → contracts → refinery → achievements.
+// exploration (derelict salvage) → pickups → belt regrowth → refinery → contracts → achievements.
 
 import { range } from '../core/rng';
 import { damp, dist, integrate, len, type Vec2, hypot2 } from '../core/vec';
@@ -121,8 +121,8 @@ export function tick(state: GameState, dt: number, input: TickInput, index: SimI
   updateExploration(state);
   updatePickups(state, index, dt);
   regrowBelts(state, index, dt);
-  updateContracts(state, dt);
   updateRefinery(state, dt);
+  updateContracts(state, dt, index);
   updateAchievements(state);
 }
 

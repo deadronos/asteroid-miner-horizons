@@ -15,6 +15,7 @@ import {
   type Wallet,
 } from '../data/resources';
 import { TUNING } from '../data/tuning';
+import { contractProgress } from './contracts';
 import type { GameState, Profile, RefineJob, Refinery, Run } from './types';
 
 /** Seconds one refinery cycle of `recipe` takes, after the furnace perk. */
@@ -132,7 +133,7 @@ export function cancelRefine(run: Run, id: number): RefineJob | null {
 /**
  * Spends a `dt` time budget on the front job, carrying leftover time across
  * cycles and jobs. A cycle finishes up to `batchesPerCycle` of the job's
- * batches at once. Called once per tick, after the contracts.
+ * batches at once. Called once per tick, before contracts.
  */
 export function updateRefinery(state: GameState, dt: number): void {
   const { run, profile } = state;
@@ -155,6 +156,7 @@ export function updateRefinery(state: GameState, dt: number): void {
       run.bank[job.recipe] += def.output * done;
       run.refinery.produced[job.recipe] += def.output * done;
       profile.stats.refined += def.output * done;
+      contractProgress(state, { t: 'refine', resource: job.recipe, amount: def.output * done });
       job.count -= done;
       job.progress = 0;
       if (job.count === 0) {

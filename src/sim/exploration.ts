@@ -17,6 +17,7 @@ import {
   type RawResource,
 } from '../data/resources';
 import { TUNING } from '../data/tuning';
+import { contractProgress } from './contracts';
 import { ROCK_RADII, rockHp } from './generate';
 import { clampToStats, isAlive, isFlagship } from './ships';
 import type { Anomaly, Belt, Exploration, GameState, Rock, Run, Ship, StarSystem } from './types';
@@ -267,4 +268,9 @@ export function applyPing(state: GameState): void {
         : `Sensor ping: ${found} anomal${found === 1 ? 'y' : 'ies'} found.`,
     event: 'ping',
   });
+  if (dist(fs.pos, run.system.station.pos) >= TUNING.surveyMinStationDist) {
+    contractProgress(state, { t: 'survey', amount: 1 });
+  } else if (run.contracts.active?.kind === 'surveyScan') {
+    out.log.push({ level: 'info', text: 'Survey contract: fly further from the station before pinging.' });
+  }
 }
