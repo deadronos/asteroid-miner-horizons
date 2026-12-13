@@ -14,7 +14,7 @@ import { QUALITY, SHAKE_SCALE, type Settings } from '../settings';
 import { findRock } from '../sim/generate';
 import type { SimIndex } from '../sim/index';
 import { findShip, isAlive, selectedShip } from '../sim/ships';
-import type { GameState, Rock, Run, StarSystem } from '../sim/types';
+import type { GameState, Raider, Rock, Run, StarSystem } from '../sim/types';
 import { autoQualitySettings } from './autoQuality';
 import { contextAntialias, useComposer } from './aa';
 import { Backdrop } from './backdrop';
@@ -57,7 +57,12 @@ void main() {
 }`,
 };
 
-export type HoverTarget = { kind: 'rock'; rock: Rock } | { kind: 'station' } | { kind: 'ship'; id: number } | null;
+export type HoverTarget =
+  | { kind: 'rock'; rock: Rock }
+  | { kind: 'station' }
+  | { kind: 'ship'; id: number }
+  | { kind: 'raider'; raider: Raider }
+  | null;
 
 export class Renderer {
   readonly canvas: HTMLCanvasElement;
@@ -436,6 +441,8 @@ export class Renderer {
     else if (h?.kind === 'ship') {
       const s = findShip(state.run, h.id);
       if (s) target = { pos: s.pos, r: Math.max(HULLS[s.hullId].size * 2.4 + 6 * wpp, 18 * wpp), color: 0xffffff };
+    } else if (h?.kind === 'raider') {
+      target = { pos: h.raider.pos, r: 26 + 6 * wpp, color: palette().bad };
     }
     this.hoverRing.visible = !!target;
     if (target) {

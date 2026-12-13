@@ -470,4 +470,22 @@ describe('alarm level', () => {
     selected(state).pos = { x: 0, z: starRadius + (heatRadius - starRadius) * 0.999 };
     expect(alarmLevel(state.run, state.profile)).toBeCloseTo(0.2, 5);
   });
+
+  it('rises when a raider beam is hitting the selected ship', () => {
+    const state = newGame(9);
+    const ship = selected(state);
+    ship.pos = { x: 5000, z: 0 };
+    state.run.pirates.raiders.push({
+      id: 1,
+      pos: { x: 5050, z: 0 },
+      vel: { x: 0, z: 0 },
+      angle: 0,
+      hp: 75,
+      maxHp: 75,
+      targetId: ship.id,
+      beamOn: true,
+      idleTime: 0,
+    });
+    expect(alarmLevel(state.run, state.profile)).toBeGreaterThanOrEqual(0.45);
+  });
 });

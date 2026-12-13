@@ -11,7 +11,7 @@ import { HULLS } from '../src/data/hulls';
 import { shipStats } from '../src/sim/ships';
 import type { GameState } from '../src/sim/types';
 
-export const DAMAGE_SOURCES = ['collision', 'heat', 'flare', 'comet', 'other'] as const;
+export const DAMAGE_SOURCES = ['collision', 'heat', 'flare', 'comet', 'pirate', 'other'] as const;
 export type DamageSource = (typeof DAMAGE_SOURCES)[number];
 
 /** What one warp's hazards cost. Damage is post-armor hull loss, summed over every ship. */
@@ -40,7 +40,7 @@ export interface HazardTally {
 export type ShipRole = 'flagship' | 'drone' | 'hauler' | 'builder';
 
 export const newTally = (): HazardTally => ({
-  hull: { collision: 0, heat: 0, flare: 0, comet: 0, other: 0 },
+  hull: { collision: 0, heat: 0, flare: 0, comet: 0, pirate: 0, other: 0 },
   collisionRole: { flagship: 0, drone: 0, hauler: 0, builder: 0 },
   collisionStatus: {},
   hits: 0,
@@ -155,6 +155,7 @@ export function createHazardMeter(state: GameState, level: HazardLevel): HazardM
         if (left > 0) {
           const hit = ship ? ship.collisionCd > prev.collisionCd : false;
           let src: DamageSource = hit ? 'collision' : 'other';
+          if (!hit && run.pirates.raiders.some((r) => r.beamOn && r.targetId === id)) src = 'pirate';
           // A ship removed this tick has no cooldown to read; a rock touching its last position will do.
           const pad = ship ? 5 : 20;
           const size = st?.size ?? prev.size;

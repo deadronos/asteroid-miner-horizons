@@ -37,6 +37,7 @@ import { applyPing } from './exploration';
 import { findRock } from './generate';
 import { applyDismissGate, applyFundGate, applyNewGamePlus } from './gate';
 import { buyGood, sellGood } from './market';
+import { findRaider } from './pirates';
 import { batchCost, cancelRefine, jobLabel, queueRefine } from './refining';
 import { applyBuyHull, clampToStats, findShip, flagship, isAlive, isBuilder, isFlagship, shipStats } from './ships';
 import { canMine } from './traits';
@@ -214,6 +215,12 @@ export const handlers: Handlers = {
     if (outpostAt(state, rock.id)) return fail(state, 'That asteroid hosts an outpost; haulers collect from it.');
     if (!canMine(st, rock)) return fail(state, `Dense rock — needs a tier-${TUNING.denseMinLaserTier} laser.`);
     ship.order = { kind: 'mine', rockId: cmd.rockId };
+  }),
+
+  attack: withShip((state, ship, cmd) => {
+    if (!isAlive(ship)) return;
+    if (shipStats(ship, state.profile).dps <= 0) return fail(state, `${ship.name} has no mining laser fitted.`);
+    if (findRaider(state.run, cmd.raiderId)) ship.order = { kind: 'attack', raiderId: cmd.raiderId };
   }),
 
   dock: withShip((state, ship) => {

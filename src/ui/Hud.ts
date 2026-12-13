@@ -208,14 +208,14 @@ export class Hud {
     this.help.innerHTML = touch
       ? `
       <b>Flight</b> thrust stick · tap space to move<br>
-      <b>Mine</b> tap an asteroid · <b>Unload</b> tap the station<br>
+      <b>Mine</b> tap an asteroid or raider · <b>Unload</b> tap the station<br>
       <b>Fleet</b> tap a ship or Ship ▸ to select · long-press orders without selecting<br>
       <b>Automation</b> Outpost, then tap a large asteroid<br>
       <b>View</b> pinch zoom · drag to pan · Follow · Map · Ping<br>
       <b>Menus</b> Research and the Horizon Gate · Pause · ? hides help · ⚙ saves & settings`
       : `
       <b>Flight</b> ${k('up')} ${k('left')} ${k('down')} ${k('right')} · click space to move<br>
-      <b>Mine</b> click an asteroid (laser auto-chains fragments)<br>
+      <b>Mine</b> click an asteroid or raider<br>
       <b>Collect</b> fly near debris · <b>Unload</b> click the station<br>
       <b>Fleet</b> click a ship, ${k('cycleShip')} or 1–9 to select · Esc stops<br>
       <b>Automation</b> ${k('outpost')} over a large asteroid deploys an outpost · haulers collect from it<br>

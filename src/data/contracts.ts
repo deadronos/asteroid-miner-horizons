@@ -58,6 +58,7 @@ export type ContractKind =
   | 'deliverIce'
   | 'deliverCrystal'
   | 'breakLarge'
+  | 'clearRaiders'
   | 'surveyScan'
   | 'supplyRefined'
   | 'hazardBounty'
@@ -72,6 +73,7 @@ export const CONTRACT_KINDS: readonly ContractKind[] = [
   'deliverIce',
   'deliverCrystal',
   'breakLarge',
+  'clearRaiders',
   'surveyScan',
   'supplyRefined',
   'hazardBounty',
@@ -176,6 +178,17 @@ export const CONTRACTS: Record<ContractKind, ContractDef> = {
     pays: ['ore', 'ice'],
     data: 0,
     describe: (target) => `Break ${target} large asteroids`,
+  },
+  clearRaiders: {
+    kind: 'clearRaiders',
+    factions: ['vanguard'],
+    minSystem: 2,
+    unitValue: 120,
+    base: 1,
+    timeLimit: 360,
+    pays: ['ore', 'ice'],
+    data: 1,
+    describe: (target) => `Clear ${target} ${target === 1 ? 'raider' : 'raiders'}`,
   },
   surveyScan: {
     kind: 'surveyScan',

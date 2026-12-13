@@ -56,6 +56,10 @@ export function formatStatus(st: ShipStatus, holdShare: number): string {
       return 'Avoiding comet';
     case 'flare':
       return 'Sheltering from flare';
+    case 'fighting':
+      return 'Fighting';
+    case 'fleeing':
+      return 'Fleeing';
     case 'escorting':
       return 'Escorting';
     case 'manual':
@@ -88,6 +92,7 @@ export function fleetStatus(state: GameState, s: Ship, cargoCap?: number): strin
   if (!isAlive(s)) return `Rebuilding ${Math.ceil(s.respawn)}s`;
   if (isDocked(state.run, s) && !s.order && isFlagship(s)) return 'Docked';
   if (s.order?.kind === 'mine') return s.beamOn ? 'Mining' : 'Approaching';
+  if (s.order?.kind === 'attack') return 'Attacking';
   if (s.order?.kind === 'dock') return 'Returning';
   if (s.order?.kind === 'move') return 'Moving';
   const st = state.out.status.get(s.id);

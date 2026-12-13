@@ -21,6 +21,7 @@ import { flareExposure, updateHazards } from './hazards';
 import type { CollideQuery, PickupShipQuery, SimIndex } from './index';
 import { systemEffects } from './modifiers';
 import { droneThink, runOrder } from './pilot';
+import { fightRaider, nearestThreat, updatePirates } from './pirates';
 import { updateRefinery } from './refining';
 import { cargoFree, damageShip, isAlive, isBuilder, isFlagship, isHauler, type ShipStats } from './ships';
 import { setStatus } from './status';
@@ -114,6 +115,7 @@ export function tick(state: GameState, dt: number, input: TickInput, index: SimI
       updateShip(ctx, ship, index.stats.get(ship.id)!, input.thrust);
       if (run.ships.length !== before) i = -1;
     }
+    updatePirates(ctx);
   } finally {
     index.endTick();
   }
@@ -122,7 +124,7 @@ export function tick(state: GameState, dt: number, input: TickInput, index: SimI
   updatePickups(state, index, dt);
   regrowBelts(state, index, dt);
   updateRefinery(state, dt);
-  updateContracts(state, dt, index);
+  updateContracts(state, dt, index, level !== 'off');
   updateAchievements(state);
 }
 
@@ -149,6 +151,7 @@ function updateShip(ctx: TickCtx, ship: Ship, st: ShipStats, thrust: Vec2): void
   }
 
   ship.beamOn = false;
+  ship.beamTargetKind = undefined;
   ship.thrusting = false;
   ship.collisionCd = Math.max(0, ship.collisionCd - dt);
 
@@ -161,8 +164,14 @@ function updateShip(ctx: TickCtx, ship: Ship, st: ShipStats, thrust: Vec2): void
     if (isHauler(ship)) haulerThink(ctx, ship, st);
     else if (isBuilder(ship)) builderThink(ctx, ship, st);
     else if (!isFlagship(ship)) droneThink(ctx, ship, st);
-    // The flagship has no brain: drop the manual record it left behind instead of inventing a status.
-    else if (state.out.status.get(ship.id)?.kind === 'manual') state.out.status.delete(ship.id);
+    else {
+      // The flagship has no brain: drop the manual record it left behind, and auto-return fire on raiders in range.
+      if (state.out.status.get(ship.id)?.kind === 'manual') state.out.status.delete(ship.id);
+      if (run.pirates.raiders.length && !isDocked(run, ship) && st.dps > 0) {
+        const threat = nearestThreat(run, ship.pos, st.range);
+        if (threat) fightRaider(ctx, ship, st, threat);
+      }
+    }
   }
 
   // Inertia with gentle drag so space feels slick but controllable.

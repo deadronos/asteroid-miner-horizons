@@ -109,8 +109,9 @@ describe('contracts data', () => {
     }
   });
 
-  it('only offers crystal contracts from system 2', () => {
+  it('only offers crystal and raider bounty contracts from system 2', () => {
     expect(CONTRACTS.deliverCrystal.minSystem).toBeGreaterThanOrEqual(2);
+    expect(CONTRACTS.clearRaiders.minSystem).toBeGreaterThanOrEqual(2);
   });
 
   it('describes the target in the goal text for every kind', () => {
@@ -257,6 +258,16 @@ describe('contract progress', () => {
     expect(c.progress).toBe(2);
   });
 
+  it('advances clearRaiders on kill events only', () => {
+    const state = newGame(1);
+    const c = setActive(state, 'clearRaiders', 2);
+    contractProgress(state, { t: 'break', size: 0 });
+    contractProgress(state, { t: 'deliver', resource: 'ore', amount: 10 });
+    expect(c.progress).toBe(0);
+    contractProgress(state, { t: 'kill' });
+    expect(c.progress).toBe(1);
+  });
+
   it('advances supplyRefined only on alloy refining, not ore delivery or fuel refining', () => {
     const state = newGame(1);
     const c = setActive(state, 'supplyRefined', 10);
@@ -293,7 +304,6 @@ describe('contract progress', () => {
     contractProgress(state, { t: 'escort', amount: 5 });
     expect(c.progress).toBe(5);
   });
-
   it('is a no-op without an active contract', () => {
     const state = newGame(1);
     const before = JSON.stringify(state.run.contracts);

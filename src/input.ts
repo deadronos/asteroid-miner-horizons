@@ -331,6 +331,9 @@ export class Input {
       if (isAlive(ship) && dist(ship.pos, w) < HULLS[ship.hullId].size * 1.6 + 6 * wpp)
         return { kind: 'ship', id: ship.id };
     }
+    for (const r of s.run.pirates.raiders) {
+      if (dist(r.pos, w) < 17.6 + 6 * wpp) return { kind: 'raider', raider: r };
+    }
     if (dist(s.run.system.station.pos, w) < 50 + 4 * wpp) return { kind: 'station' };
     let best: HoverTarget = null;
     let bestD = Infinity;
@@ -368,15 +371,17 @@ export class Input {
     if (!sel || !isAlive(sel)) return;
     if (hit?.kind === 'rock') {
       this.send({ t: 'mine', shipId: sel.id, rockId: hit.rock.id });
-      this.moveMark = null;
+    } else if (hit?.kind === 'raider') {
+      this.send({ t: 'attack', shipId: sel.id, raiderId: hit.raider.id });
     } else if (hit?.kind === 'station') {
       this.send({ t: 'dock', shipId: sel.id });
-      this.moveMark = null;
     } else {
       const to = this.renderer.screenToWorld(clientX, clientY);
       this.send({ t: 'move', shipId: sel.id, to });
       this.moveMark = to;
+      return;
     }
+    this.moveMark = null;
   }
 
   /** Per-frame hover update (ring + tooltip). */
@@ -397,7 +402,9 @@ export class Input {
         ? `${s.run.system.name} Station · ${this.hud.touch.shown ? 'tap' : 'click'} to dock & unload`
         : hit?.kind === 'ship'
           ? (findShip(s.run, hit.id)?.name ?? null)
-          : null;
+          : hit?.kind === 'raider'
+            ? `Raider (${Math.ceil(hit.raider.hp)})`
+            : null;
     const rock = hit?.kind === 'rock' ? hit.rock : null;
     this.hud.showTooltip(
       this.pointer.mouse.x,

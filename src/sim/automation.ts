@@ -10,7 +10,8 @@ import { isDocked } from './economy';
 import { needsRepair } from './fleetAuto';
 import type { SimIndex } from './index';
 import { yieldMul } from './mining';
-import { dodgeBlast, dodgeHazards, formationSlot, unsafe } from './pilot';
+import { defendOrFlee, dodgeBlast, dodgeHazards, formationSlot, unsafe } from './pilot';
+import { nearestThreat } from './pirates';
 import { setStatus, type IdleReason } from './status';
 import { arrive, brakeForRocks, type TickCtx } from './steering';
 import {
@@ -167,7 +168,7 @@ function pickSource(ctx: TickCtx, ship: Ship): number | null {
   let best: number | null = null;
   let bestScore = 0;
   const consider = (id: number, pos: Vec2, load: number): void => {
-    if (unsafe(ctx, pos)) return;
+    if (unsafe(ctx, pos) || nearestThreat(run, pos, 300)) return;
     if (run.ships.some((h) => h !== ship && h.aiTargetId === id && hauls(h))) return;
     const score = load / (dist(ship.pos, pos) + 100);
     if (score > bestScore) {
@@ -208,6 +209,7 @@ export function haulerThink(ctx: TickCtx, ship: Ship, st: ShipStats): void {
     setStatus(out, ship.id, 'heading');
     return;
   }
+  if (defendOrFlee(ctx, ship, st, false)) return;
   if (needsRepair(ship, st, ctx.auto)) {
     ship.aiTargetId = null;
     if (!isDocked(run, ship)) {

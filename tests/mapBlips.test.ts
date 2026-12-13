@@ -114,4 +114,25 @@ describe('collectBlips', () => {
     collectBlips(run, out);
     expect(out[0]).toBe(first);
   });
+
+  it('marks active pirate raiders with the raider glyph', () => {
+    const { run } = newGame(5);
+    const out: Blip[] = [];
+    const base = collectBlips(run, out);
+    run.pirates.raiders.push({
+      id: 1,
+      pos: { x: -300, z: 450 },
+      vel: { x: 0, z: 0 },
+      angle: 0,
+      hp: 75,
+      maxHp: 75,
+      targetId: null,
+      beamOn: false,
+      idleTime: 0,
+    });
+    const n = collectBlips(run, out);
+    expect(n).toBe(base + 1);
+    expect(out[base]).toEqual({ kind: 'raider', x: -300, z: 450 });
+    expect(BLIP_GLYPH.raider).toBe('☠');
+  });
 });

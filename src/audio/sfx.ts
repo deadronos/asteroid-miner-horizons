@@ -307,5 +307,10 @@ export function alarmLevel(run: Run, profile: Profile): number {
   }
   // Inside an active flare's reach and not safe in the station: a steady moderate urgency.
   const flareSev = flareExposure(run, ship) > 0 ? 0.5 : 0;
-  return Math.max(hullSev, heatSev, flareSev);
+  return Math.max(
+    hullSev,
+    heatSev,
+    flareSev,
+    run.pirates.raiders.some((r) => r.beamOn && r.targetId === ship.id) ? 0.45 : 0,
+  );
 }

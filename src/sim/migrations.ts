@@ -14,6 +14,7 @@ import { newBoard } from './contracts';
 import { SAVE_VERSION } from './create';
 import { newExploration } from './exploration';
 import { newHazards } from './hazards';
+import { newPirates } from './pirates';
 import { newRefinery } from './refining';
 import type { GameState, Ship } from './types';
 
@@ -188,6 +189,11 @@ export const migrations: Record<number, Migration> = {
   // v20 added `run.credits` for the station market (#176). Old saves start with 0 credits.
   19: (d) => {
     d.run.credits = 0;
+    return d;
+  },
+  // v21 added pirate raiders (`run.pirates`) (#175).
+  20: (d) => {
+    d.run.pirates = newPirates(d.profile.seed, d.run.system.number);
     return d;
   },
 };

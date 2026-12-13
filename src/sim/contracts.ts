@@ -101,8 +101,11 @@ export function rollContract(
   board: ContractBoard,
   system: number,
   reputation: Partial<FactionReputation> = emptyReputation(),
+  allowBounty = true,
 ): Contract {
-  const eligible = CONTRACT_KINDS.filter((k) => CONTRACTS[k].minSystem <= system);
+  const eligible = CONTRACT_KINDS.filter(
+    (k) => CONTRACTS[k].minSystem <= system && (allowBounty || k !== 'clearRaiders'),
+  );
   const taken = new Set(board.offers.map((o) => o.kind));
   if (board.active) taken.add(board.active.kind);
   const fresh = eligible.filter((k) => !taken.has(k));
@@ -140,8 +143,10 @@ export function fillBoard(
   board: ContractBoard,
   system: number,
   reputation: Partial<FactionReputation> = emptyReputation(),
+  allowBounty = true,
 ): void {
-  while (board.offers.length < TUNING.contractOffers) board.offers.push(rollContract(board, system, reputation));
+  while (board.offers.length < TUNING.contractOffers)
+    board.offers.push(rollContract(board, system, reputation, allowBounty));
 }
 
 /** Builds a shuttle escort route from the station into a belt, clear of the star, drawing only from `board.rng`. */
@@ -180,7 +185,8 @@ export type ContractEvent =
   | { t: 'break'; size: RockSize; trait?: RockTrait; comet?: true }
   | { t: 'refine'; resource: RefinedResource; amount: number }
   | { t: 'survey'; amount: number }
-  | { t: 'escort'; amount: number };
+  | { t: 'escort'; amount: number }
+  | { t: 'kill' };
 
 /**
  * Adds one sim event to the active contract's progress when it matches. Payout
@@ -206,6 +212,8 @@ export function contractProgress(state: GameState, ev: ContractEvent): void {
     if (c.kind === 'surveyScan') c.progress += ev.amount;
   } else if (ev.t === 'escort') {
     if (c.kind === 'escort') c.progress += ev.amount;
+  } else if (ev.t === 'kill') {
+    if (c.kind === 'clearRaiders') c.progress += 1;
   }
 }
 
@@ -231,7 +239,7 @@ function stepEscort(state: GameState, dt: number, index?: SimIndex): void {
 }
 
 /** Ages offers and the active contract, advances escort shuttles, and completes or fails the active contract. */
-export function updateContracts(state: GameState, dt: number, index?: SimIndex): void {
+export function updateContracts(state: GameState, dt: number, index?: SimIndex, allowBounty = true): void {
   const { run, profile } = state;
   const board = run.contracts;
   let expired = false;
@@ -241,7 +249,7 @@ export function updateContracts(state: GameState, dt: number, index?: SimIndex):
     if (o.timeLeft <= 0) expired = true;
   }
   if (expired) board.offers = board.offers.filter((o) => o.timeLeft > 0);
-  fillBoard(board, run.system.number, profile.reputation);
+  fillBoard(board, run.system.number, profile.reputation, allowBounty);
 
   const c = board.active;
   if (!c) return;

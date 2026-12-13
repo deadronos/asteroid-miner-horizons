@@ -9,6 +9,7 @@ import { cometPathEscape, flareShelter, inCometPath, inFlareZone } from './hazar
 import type { DronePickupQuery, RockSearchQuery, SplashQuery } from './index';
 import { needsRepair } from './fleetAuto';
 import { laserRock } from './mining';
+import { fightRaider, findRaider, nearestThreat } from './pirates';
 import { flagship, isAlive, isHoldFull, type ShipStats } from './ships';
 import { setStatus } from './status';
 import { arrive, backOff, brakeForRocks, steer, type TickCtx } from './steering';
@@ -219,6 +220,13 @@ export function runOrder(ctx: TickCtx, ship: Ship, st: ShipStats): boolean {
     if (arrive(ctx, ship, st, run.system.station.pos, TUNING.dockRadius * 0.4)) ship.order = null;
   } else if (o.kind === 'build') {
     return false; // The builder brain runs it, after the reflexes (see builderThink).
+  } else if (o.kind === 'attack') {
+    const raider = st.dps > 0 ? findRaider(run, o.raiderId) : undefined;
+    if (!raider) {
+      ship.order = null;
+      return false;
+    }
+    if (fightRaider(ctx, ship, st, raider)) ship.order = null;
   } else {
     const rock = ctx.index.rockById.get(o.rockId);
     if (!rock) {
@@ -317,6 +325,8 @@ export function droneThink(ctx: TickCtx, ship: Ship, st: ShipStats): void {
     return;
   }
 
+  if (defendOrFlee(ctx, ship, st, true, full)) return;
+
   if (needsRepair(ship, st, ctx.auto)) {
     ship.aiTargetId = null;
     if (!isDocked(run, ship)) {
@@ -400,4 +410,18 @@ export function droneThink(ctx: TickCtx, ship: Ship, st: ShipStats): void {
   const home = formationSlotInto(anchor, ship.id, 70, ctx.index.scratchHome);
   if (unsafe(ctx, home) || nearBlast(ctx, home)) steer(ctx, ship, st, 0, 0);
   else arrive(ctx, ship, st, home, 20);
+}
+
+/** Fight nearby raiders when armed and healthy, or flee to the station safe zone. */
+export function defendOrFlee(ctx: TickCtx, ship: Ship, st: ShipStats, canFight: boolean, full = false): boolean {
+  const { run, out } = ctx.state;
+  const threat = run.pirates.raiders.length && !isDocked(run, ship) ? nearestThreat(run, ship.pos, 300, ship.id) : null;
+  if (!threat) return false;
+  const flee = !canFight || st.dps <= 0 || ship.hull < st.maxHull * 0.5 || needsRepair(ship, st, ctx.auto);
+  if (!flee && full && threat.targetId !== ship.id) return false;
+  ship.aiTargetId = null;
+  setStatus(out, ship.id, flee ? 'fleeing' : 'fighting');
+  if (flee) arrive(ctx, ship, st, run.system.station.pos, TUNING.dockRadius * 0.5, null);
+  else fightRaider(ctx, ship, st, threat);
+  return true;
 }
