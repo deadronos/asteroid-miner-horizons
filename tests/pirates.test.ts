@@ -128,6 +128,7 @@ describe('pirate combat & loot', () => {
     s.run.contracts.active = {
       id: 1,
       kind: 'clearRaiders',
+      faction: 'vanguard',
       target: 1,
       progress: 0,
       timeLimit: 360,

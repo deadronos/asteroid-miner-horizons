@@ -74,8 +74,22 @@ export const TUNING = {
   contractGrowth: 1.15,
   /** Reward value as a fraction of the target's own value. */
   contractRewardMul: 0.58,
+  /** Bonus credits paid by trade contracts as a share of target value (kept below market spread). */
+  contractTradeRewardMul: 0.14,
   /** Value of the units in one large rock (≈42 units at radius 30–44, ore/ice mix), used to price breakLarge rewards. */
   contractRockValue: 45,
+  /** Value per belt sensor scan, used to price surveyScan rewards. */
+  contractSurveyValue: 40,
+  /** Value per hazard target cleared, used to price hazardBounty rewards. */
+  contractBountyValue: 55,
+  /** Value per second of shuttle escort, used to price escort rewards. */
+  contractEscortValue: 6,
+  /** Minimum distance from the station for a sensor ping to count toward a surveyScan contract. */
+  surveyMinStationDist: 250,
+  /** Distance from an escorted shuttle within which an armed ship keeps it moving. */
+  escortRange: 260,
+  /** World units per second an escorted shuttle flies along its route. */
+  escortSpeed: 70,
 
   // System modifiers.
   /** First system number that rolls modifiers. */

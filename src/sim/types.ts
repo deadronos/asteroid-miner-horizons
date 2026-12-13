@@ -6,7 +6,7 @@ import type { Rng } from '../core/rng';
 import type { Vec2 } from '../core/vec';
 import type { AchievementId, LifetimeStats } from '../data/achievements';
 import type { ComponentId, Tier, VariantId } from '../data/components';
-import type { ContractKind } from '../data/contracts';
+import type { ContractKind, FactionId, FactionReputation } from '../data/contracts';
 import type { HullId } from '../data/hulls';
 import type { ModifierId } from '../data/modifiers';
 import type { DoctrineChoice } from '../data/doctrines';
@@ -140,10 +140,21 @@ export interface StarSystem {
   modifiers: ModifierId[];
 }
 
+export interface EscortRoute {
+  /** Current world position of the escorted shuttle. */
+  pos: Vec2;
+  /** Belt destination waypoint. */
+  waypoint: Vec2;
+  /** Current leg: outbound toward `waypoint` when true, returning to the station when false. */
+  outbound: boolean;
+}
+
 export interface Contract {
   /** Board-local id (board.nextId), not run.nextId. */
   id: number;
   kind: ContractKind;
+  /** Contractor that issued this offer. */
+  faction: FactionId;
   target: number;
   progress: number;
   /** Seconds to complete once accepted. */
@@ -151,7 +162,10 @@ export interface Contract {
   /** Offer: seconds left on the board. Active: seconds left to complete. */
   timeLeft: number;
   reward: Cost;
+  credits?: number;
   data: number;
+  /** Present on active `escort` contracts: the shuttle's position and route. */
+  escort?: EscortRoute;
 }
 
 export interface ContractBoard {
@@ -211,6 +225,8 @@ export interface Run {
   nextId: number;
   time: number;
   bank: Wallet;
+  /** Station market credits for this run (resets on warp). */
+  credits: number;
   /** Prestige value deposited this run (drives Horizon Data on warp). */
   runValue: number;
   ships: Ship[];
@@ -321,6 +337,8 @@ export interface Profile {
   gate: GateProject;
   /** New Game+ cycle count (0 on the initial run; incremented each New Game+). */
   ngPlus: number;
+  /** Standing with each contract faction (0..MAX_REPUTATION); survives warps. */
+  reputation: FactionReputation;
 }
 
 export type Fx =

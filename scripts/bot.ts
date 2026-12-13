@@ -49,9 +49,10 @@ import { CONTRACTS } from '../src/data/contracts';
 import { gateOpen, gateRemainder, gateStageCost } from '../src/data/gate';
 import { HULLS, type HullId } from '../src/data/hulls';
 import { DOCTRINE_PAIR_IDS, DOCTRINE_PAIRS } from '../src/data/doctrines';
+import { CREDITS_PER_VALUE } from '../src/data/market';
 import type { PerkId } from '../src/data/perks';
 import { RECIPES } from '../src/data/refining';
-import { canAfford, pay, RESOURCES, type Cost, type Wallet } from '../src/data/resources';
+import { canAfford, pay, RESOURCES, type Cost, type Resource, type Wallet } from '../src/data/resources';
 import { TUNING } from '../src/data/tuning';
 import { DEFAULT_FLEET_AUTO } from '../src/sim/assists';
 import type { Command } from '../src/sim/commands';
@@ -71,6 +72,7 @@ import { outpostAt, outpostBlock } from '../src/sim/automation';
 import { anomalies, isClaimed, isRevealed, pingReady } from '../src/sim/exploration';
 import { findRock } from '../src/sim/generate';
 import { cometPathEscape, flareShelter, inFlareZone } from '../src/sim/hazards';
+import { marketPrices, maxBuy } from '../src/sim/market';
 import { nearestThreat } from '../src/sim/pirates';
 import { batchCost, batchesPerCycle, cycleTime, queuedOutput, refineBlock } from '../src/sim/refining';
 import { richestRoute, warpRoutes } from '../src/sim/routes';
@@ -197,8 +199,12 @@ function pilotCommands(state: GameState, opts: BotOptions): Command[] {
 
   if (!isAlive(fs)) return [];
 
-  // A free sensor ping rides along with every other order, whenever it is ready.
-  const ping = pingReady(run) ? PING_ORDER : NO_COMMANDS;
+  // A free sensor ping rides along with every other order, whenever it is ready
+  // (held briefly while docked/near-station if a surveyScan contract needs deep-belt pings).
+  const activeContract = run.contracts.active;
+  const holdPingForSurvey =
+    activeContract?.kind === 'surveyScan' && dist(fs.pos, run.system.station.pos) < TUNING.surveyMinStationDist;
+  const ping = pingReady(run) && !holdPingForSurvey ? PING_ORDER : NO_COMMANDS;
 
   // What the bank would buy now. The refine leaves that purchase's ice alone:
   // queueing a refine pays its ice up front and refining is one-way, so a refine
@@ -219,11 +225,13 @@ function pilotCommands(state: GameState, opts: BotOptions): Command[] {
     if (buy) return [...ping, ...(fuel ? [fuel] : NO_COMMANDS), buy];
   }
 
+  const refine = fuel ?? refineContractAlloy(state, want ? oreOf(state, want) : 0);
   const outpost = nextOutpost(state, fs, wc);
-  if (outpost) return [...ping, ...(fuel ? [fuel] : NO_COMMANDS), outpost];
+  if (outpost) return [...ping, ...(refine ? [refine] : NO_COMMANDS), outpost];
 
+  const trade = marketTrade(state, wc, want);
   const order = flagshipOrder(state, fs, st, wc, want);
-  return [...ping, ...(fuel ? [fuel] : NO_COMMANDS), ...order];
+  return [...ping, ...(refine ? [refine] : NO_COMMANDS), ...(trade ? [trade] : NO_COMMANDS), ...order];
 }
 
 /** Price checks shared by every purchase: the ice reserve, and smelting an alloy shortfall from ore. */
@@ -283,20 +291,28 @@ function nextOutpost(state: GameState, fs: Ship, wc: number): Command | null {
   return null;
 }
 
+/** Resource cost of a pending purchase decision. */
+function costOf(state: GameState, cmd: Command): Cost | null {
+  const ship = cmd.t === 'upgrade' || cmd.t === 'buySlot' ? findShip(state.run, cmd.shipId) : undefined;
+  return cmd.t === 'buyHull'
+    ? HULLS[cmd.hullId].cost
+    : cmd.t === 'install'
+      ? variantDef(cmd.comp, cmd.variant).cost(1)
+      : cmd.t === 'upgrade' && ship
+        ? upgradeCost(ship, cmd.slot)
+        : cmd.t === 'buySlot' && ship
+          ? slotCost(ship)
+          : null;
+}
+
 /** Ice a purchase decision spends (a smelt or repair spends none). */
 function iceOf(state: GameState, cmd: Command): number {
-  const ship = cmd.t === 'upgrade' || cmd.t === 'buySlot' ? findShip(state.run, cmd.shipId) : undefined;
-  const cost: Cost | null =
-    cmd.t === 'buyHull'
-      ? HULLS[cmd.hullId].cost
-      : cmd.t === 'install'
-        ? variantDef(cmd.comp, cmd.variant).cost(1)
-        : cmd.t === 'upgrade' && ship
-          ? upgradeCost(ship, cmd.slot)
-          : cmd.t === 'buySlot' && ship
-            ? slotCost(ship)
-            : null;
-  return cost?.ice ?? 0;
+  return costOf(state, cmd)?.ice ?? 0;
+}
+
+/** Ore a purchase decision spends. */
+function oreOf(state: GameState, cmd: Command): number {
+  return costOf(state, cmd)?.ore ?? 0;
 }
 
 /**
@@ -474,6 +490,16 @@ function flagshipOrder(state: GameState, fs: Ship, st: ShipStats, wc: number, wa
   const derelict = nearestDerelict(state, fs, hz);
   if (derelict && distSq(fs.pos, derelict.pos) > TUNING.derelictClaimRadius ** 2)
     return [{ t: 'move', shipId: fs.id, to: { ...derelict.pos } }];
+  // Escort contracts require staying near the shuttle; catch up when drifting out, else mine nearby.
+  const active = run.contracts.active;
+  if (active?.kind === 'escort' && active.escort) {
+    if (!unsafe(run, hz, active.escort.pos) && distSq(fs.pos, active.escort.pos) > (TUNING.escortRange * 0.55) ** 2) {
+      return [{ t: 'move', shipId: fs.id, to: { ...active.escort.pos } }];
+    }
+    const nearRock = pickRock(state, fs, wc, hz, active.escort.pos, TUNING.escortRange * 0.75);
+    if (nearRock) return [{ t: 'mine', shipId: fs.id, rockId: nearRock.id }];
+    return o?.kind === 'mine' ? [{ t: 'stop', shipId: fs.id }] : [];
+  }
   // Once the opening purchases are done, hold the current survey point for a
   // sweep: the station-side pings alone never reach anomalies out there.
   const sweep = sweepElapsed(state);
@@ -567,16 +593,128 @@ function refineFuel(state: GameState, wc: number, keepIce: number): Command | nu
   return 'n' in block ? { t: 'refine', recipe: 'fuel', count: block.n } : null;
 }
 
-/** First offered contract this system can serve (crystal only where crystal rocks exist, bounty when raiders are active). */
-function nextContract(state: GameState): Command | null {
+/** Smelts alloy needed for an active `supplyRefined` contract without starving a pending purchase's ore. */
+function refineContractAlloy(state: GameState, keepOre: number): Command | null {
   const { run } = state;
+  const c = run.contracts.active;
+  if (c?.kind !== 'supplyRefined') return null;
+  const need = Math.ceil(c.target - c.progress) - queuedOutput(run, 'alloy');
+  if (need < 1) return null;
+  const availOre = Math.max(0, run.bank.ore - keepOre);
+  const batches = Math.min(need, Math.floor(availOre / ORE_PER_ALLOY));
+  if (batches < 1) return null;
+  const block = refineBlock(run, 'alloy', batches);
+  return 'n' in block ? { t: 'refine', recipe: 'alloy', count: block.n } : null;
+}
+
+/** First offered contract this system can serve (crystal only where crystal rocks exist, hazardBounty where volatile/comets exist, never tradeFuel/tradeIce since warp reserves ice and fuel). */
+function nextContract(state: GameState): Command | null {
+  const { run, profile } = state;
   if (run.contracts.active) return null;
   const hasCrystal = run.rocks.some((r) => r.kind === 'crystal');
+  const hasHazard = run.rocks.some((r) => r.trait === 'volatile' || r.comet);
   const hasRaider = run.pirates.raiders.length > 0;
-  const offer = run.contracts.offers.find(
-    (o) => (o.kind !== 'deliverCrystal' || hasCrystal) && (o.kind !== 'clearRaiders' || hasRaider),
-  );
+  const serviceable = run.contracts.offers.filter((o) => {
+    const def = CONTRACTS[o.kind];
+    if (def.resource === 'crystal' && !hasCrystal) return false;
+    if (o.kind === 'hazardBounty' && !hasHazard) return false;
+    if (o.kind === 'clearRaiders' && !hasRaider) return false;
+    if (o.kind === 'tradeFuel' || o.kind === 'tradeIce') return false;
+    if (o.kind === 'tradeAlloy' && profile.warps < 1) return false;
+    return true;
+  });
+  // Prefer non-trade contracts when available; accept trade contracts when serviceable or when surplus is ready.
+  const offer = serviceable.find((o) => !CONTRACTS[o.kind].trade) ?? serviceable[0];
   return offer ? { t: 'acceptContract', contractId: offer.id } : null;
+}
+
+/**
+ * Simple station-market rule: spend credits on missing alloy/crystal/ice when
+ * needed for purchases or warp; sell surplus ore/crystal above hull & outpost
+ * reserves (never selling alloy or starving fleet/outpost construction).
+ */
+function marketTrade(state: GameState, wc: number, want: Command | null): Command | null {
+  const { run, profile } = state;
+  const prices = marketPrices(profile.seed, run.system);
+  const fuelHave = run.bank.fuel + queuedOutput(run, 'fuel');
+  const fuelNeed = Math.max(0, wc - fuelHave);
+  const iceNeed = Math.max(0, Math.ceil(fuelNeed * ICE_PER_FUEL - run.bank.ice));
+
+  // 1. Spend credits on needed resources (alloy/crystal for builds, or ice when fuel-ready/short).
+  if (run.credits > 0) {
+    if (
+      profile.warps >= 1 &&
+      run.bank.alloy < 30 &&
+      prices.alloy.buy <= prices.alloy.base * 1.15 &&
+      run.credits >= prices.alloy.buy
+    ) {
+      const count = Math.min(10, maxBuy(state, 'alloy'));
+      if (count >= 1) return { t: 'marketBuy', resource: 'alloy', count };
+    }
+    if (
+      !want &&
+      profile.warps >= 1 &&
+      run.bank.crystal < 15 &&
+      prices.crystal.buy <= prices.crystal.base * 1.15 &&
+      run.credits >= prices.crystal.buy
+    ) {
+      const count = Math.min(5, maxBuy(state, 'crystal'));
+      if (count >= 1) return { t: 'marketBuy', resource: 'crystal', count };
+    }
+    // Only buy warp ice/fuel once fleet build-up is underway (or in system 1 after opening).
+    const readyToWarp = profile.warps === 0 ? openingDone(state) : run.ships.length >= 4;
+    if (iceNeed > 0 && readyToWarp) {
+      if (fuelNeed > 0 && run.credits >= prices.fuel.buy && prices.fuel.buy <= ICE_PER_FUEL * prices.ice.buy) {
+        const count = Math.min(Math.ceil(fuelNeed), maxBuy(state, 'fuel'));
+        if (count >= 1) return { t: 'marketBuy', resource: 'fuel', count };
+      }
+      if (run.credits >= prices.ice.buy) {
+        const count = Math.min(iceNeed, maxBuy(state, 'ice'));
+        if (count >= 1) return { t: 'marketBuy', resource: 'ice', count };
+      }
+    }
+    if (fuelHave >= wc * 0.8 && run.credits >= prices.ore.buy * 10) {
+      const pick: Resource = prices.alloy.buy / prices.alloy.base < prices.ore.buy / prices.ore.base ? 'alloy' : 'ore';
+      const count = Math.min(15, maxBuy(state, pick));
+      if (count >= 1) return { t: 'marketBuy', resource: pick, count };
+    }
+  }
+
+  if (want) return null;
+
+  // Reserves the bot keeps for hulls, outposts, upgrades and warp fuel.
+  const keepIce = Math.ceil(iceReserve(wc) + fuelNeed * ICE_PER_FUEL + 25);
+  const keepOre = profile.warps === 0 ? 180 : 220;
+  const reserve: Record<Resource, number> = {
+    ore: keepOre,
+    ice: keepIce,
+    crystal: profile.warps >= 6 ? 25 : 10,
+    alloy: profile.warps >= 6 ? 50 : 35,
+    fuel: wc,
+  };
+
+  // 2. Fulfill active trade contract when surplus is available above reserves.
+  const active = run.contracts.active;
+  if (active && CONTRACTS[active.kind].trade && CONTRACTS[active.kind].resource) {
+    const r = CONTRACTS[active.kind].resource!;
+    const rem = Math.max(1, Math.ceil(active.target - active.progress));
+    const avail = Math.floor(run.bank[r] - reserve[r]);
+    const minBatch = r === 'crystal' ? 1 : Math.min(10, rem);
+    if (avail >= minBatch) return { t: 'marketSell', resource: r, count: Math.min(rem, avail) };
+  }
+
+  // 3. Sell surplus raw goods (ore/crystal) above reserves when prices are fair.
+  if (profile.warps >= 1 && run.credits < 25 * CREDITS_PER_VALUE) {
+    for (const r of ['crystal', 'ore'] as const) {
+      const avail = Math.floor(run.bank[r] - reserve[r]);
+      const min = r === 'crystal' ? 4 : 40;
+      if (avail >= min && prices[r].sell >= prices[r].base * 0.86) {
+        return { t: 'marketSell', resource: r, count: Math.min(avail, r === 'ore' ? 40 : 8) };
+      }
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -688,20 +826,31 @@ function nextPurchase(state: GameState, wc: number): Command | null {
  * an active breakLarge scores large (size-0) rocks at half distance. Rocks in
  * a flare zone or comet path are skipped.
  */
-function pickRock(state: GameState, fs: Ship, wc: number, hz: Hazard): Rock | null {
+function pickRock(
+  state: GameState,
+  fs: Ship,
+  wc: number,
+  hz: Hazard,
+  anchor?: Vec2,
+  maxAnchorDist?: number,
+): Rock | null {
   const { bank } = state.run;
   const active = state.run.contracts.active;
   const iceEq = bank.ice + ICE_PER_FUEL * (bank.fuel + queuedOutput(state.run, 'fuel'));
+  const contractRes = active ? CONTRACTS[active.kind].resource : undefined;
   const want =
-    (active && CONTRACTS[active.kind].resource) ?? (iceEq / (ICE_PER_FUEL * wc) < bank.ore / 300 ? 'ice' : 'ore');
+    (contractRes === 'alloy' ? 'ore' : contractRes === 'fuel' ? 'ice' : contractRes) ??
+    (iceEq / (ICE_PER_FUEL * wc) < bank.ore / 300 ? 'ice' : 'ore');
   // With a hauler to service one and the price in the bank, head for a large rock to plant an outpost on.
   const siting =
     state.run.ships.some(isHauler) &&
     state.run.automation.outposts.length < TUNING.outpostMax &&
     purse(state, wc).ok(TUNING.outpostCost);
   const breakLarge = active?.kind === 'breakLarge';
+  const hazardBounty = active?.kind === 'hazardBounty';
   // A delivery contract owns the want: crystal stops being a free bonus while it runs.
-  const bonusCrystal = !active || breakLarge;
+  const bonusCrystal =
+    !active || breakLarge || hazardBounty || active.kind === 'surveyScan' || active.kind === 'escort';
   // Far from the station, score rocks from the station so the ship works its way home.
   const station = state.run.system.station.pos;
   const from = distSq(fs.pos, station) > HOME_RADIUS * HOME_RADIUS ? station : fs.pos;
@@ -709,11 +858,14 @@ function pickRock(state: GameState, fs: Ship, wc: number, hz: Hazard): Rock | nu
   let bestScore = Infinity;
   const st = shipStats(fs, state.profile);
   const hasRaiders = state.run.pirates.raiders.length > 0;
+  const maxAnchorSq = maxAnchorDist !== undefined ? maxAnchorDist * maxAnchorDist : Infinity;
   for (const r of state.run.rocks) {
     if (unsafe(state.run, hz, r.pos) || (hasRaiders && nearestThreat(state.run, r.pos, 240))) continue;
+    if (anchor && distSq(r.pos, anchor) > maxAnchorSq) continue;
     if (!canMine(st, r) || outpostAt(state, r.id)) continue;
     let score = dist(from, r.pos) * (r.kind === want || (bonusCrystal && r.kind === 'crystal') ? 0.5 : 1);
     if ((breakLarge || siting) && r.size === 0) score *= 0.5;
+    if (hazardBounty && (r.trait === 'volatile' || r.comet)) score *= 0.35;
     // Rich deposits carry `richYieldMul` units, so a short detour is usually worth it.
     if (r.rich) score *= 0.5;
     if (score < bestScore) {

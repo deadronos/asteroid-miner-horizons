@@ -11,6 +11,7 @@ import type { HullId } from '../data/hulls';
 import type { DoctrinePairId, DoctrineSideId } from '../data/doctrines';
 import type { PerkId } from '../data/perks';
 import type { RecipeId } from '../data/refining';
+import type { Resource } from '../data/resources';
 import { handlers } from './handlers';
 import type { AiMode, GameState } from './types';
 
@@ -38,6 +39,8 @@ export type Command =
   | { t: 'warp'; route: number }
   | { t: 'refine'; recipe: RecipeId; count: number }
   | { t: 'cancelRefine'; jobId: number }
+  | { t: 'marketBuy'; resource: Resource; count: number }
+  | { t: 'marketSell'; resource: Resource; count: number }
   | { t: 'acceptContract'; contractId: number }
   | { t: 'abandonContract' }
   | { t: 'deployOutpost'; rockId: number }
